@@ -2422,15 +2422,52 @@
     setExplanationExpanded(!expanded);
   }
 
+  function nextPracticeGroup() {
+    if (!session.subject || !["chapter", "subject", "wrong"].includes(session.mode)) return null;
+    const groups = meta.subjects.flatMap((subject) => {
+      if (session.mode === "chapter") {
+        return (meta.chapters[subject.id] || []).map((chapter) => ({
+          mode: "chapter",
+          subject: subject.id,
+          chapterKey: chapter.key,
+          label: `${subject.name} · ${chapter.name}`,
+          list: chapterQuestions(subject.id, chapter.key),
+        }));
+      }
+      return [{
+        mode: session.mode,
+        subject: subject.id,
+        label: session.mode === "wrong" ? `${subject.name} · 错题本` : subject.name,
+        list: session.mode === "wrong" ? wrongQuestions(subject.id) : subjectQuestions(subject.id),
+      }];
+    });
+    const currentIndex = groups.findIndex((group) =>
+      group.subject === session.subject &&
+      (session.mode !== "chapter" || String(group.chapterKey) === String(session.chapterKey))
+    );
+    if (currentIndex < 0) throw new Error("当前练习分组未登记，无法确定下一组。");
+    return groups.slice(currentIndex + 1).find((group) => group.list.length > 0) || null;
+  }
+
   function nextFromAnswer() {
-    if (session.index >= session.list.length - 1) {
-      flushNoteSave();
-      noteEditorOpen = false;
-      notePreviewMode = false;
-      renderHome();
+    if (session.index < session.list.length - 1) {
+      go(1);
       return;
     }
-    go(1);
+    const nextGroup = nextPracticeGroup();
+    if (nextGroup) {
+      startSession(nextGroup.list, {
+        mode: nextGroup.mode,
+        subject: nextGroup.subject,
+        chapterKey: nextGroup.chapterKey,
+        index: firstUnanswered(nextGroup.list),
+      });
+      return;
+    }
+    flushNoteSave();
+    noteEditorOpen = false;
+    notePreviewMode = false;
+    renderHome();
   }
 
   function showResult(q, result) {
@@ -2507,10 +2544,17 @@
             : "结合解析核对后，再继续下一题。";
     }
     if (el.btnNextAnswer) {
-      el.btnNextAnswer.innerHTML =
-        session.index >= session.list.length - 1
-          ? '完成本组 <span aria-hidden="true">✓</span>'
-          : '下一题 <span aria-hidden="true">→</span>';
+      const lastQuestion = session.index >= session.list.length - 1;
+      const nextGroup = lastQuestion ? nextPracticeGroup() : null;
+      el.btnNextAnswer.innerHTML = !lastQuestion
+        ? '下一题 <span aria-hidden="true">→</span>'
+        : nextGroup
+          ? '下一组 <span aria-hidden="true">→</span>'
+          : '返回题库首页 <span aria-hidden="true">✓</span>';
+      el.btnNextAnswer.title = nextGroup ? `继续：${nextGroup.label}` : lastQuestion ? "返回题库首页" : "继续下一题";
+      if (lastQuestion && el.postAnswerHint) {
+        el.postAnswerHint.textContent = nextGroup ? `接下来：${nextGroup.label}` : "本次练习已到最后一题。";
+      }
     }
 
     const source = q.explanation || "";
