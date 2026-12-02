@@ -30,6 +30,7 @@
   <script defer src="../vendor/dompurify/purify.min.js"></script>
   <script src="../record-schema.js"></script>
   <script src="../storage.js"></script>
+  <script src="../note-images.js"></script>
   <script src="../ai-client.js"></script>
   <script src="../banks.js"></script>
   <script src="../backup.js"></script>
@@ -792,6 +793,7 @@
     .notes-preview table { width: 100%; border-collapse: collapse; margin: .8em 0; }
     .notes-preview th, .notes-preview td { padding: 7px 9px; border: 1px solid var(--line); text-align: left; }
     .notes-preview a { color: var(--sage-deep); text-underline-offset: 2px; }
+    .notes-preview img { display: block; max-width: 100%; height: auto; margin: .65em 0; border-radius: 8px; }
     .notes-preview hr { border: 0; border-top: 1px solid var(--line); margin: 1em 0; }
     .notes-preview mjx-container[display="true"] { overflow-x: auto; overflow-y: hidden; padding-block: 3px; }
     .notes-preview-empty { color: var(--ink-soft); font-size: 13px; }
@@ -1570,7 +1572,7 @@
                 </button>
               </div>
               <div class="notes-body" id="notes-body" hidden>
-                <p class="notes-format-guide" id="notes-format-guide">支持标题、列表、引用、表格、代码，以及 <code>$行内公式$</code>、<code>$$独立公式$$</code>。</p>
+                <p class="notes-format-guide" id="notes-format-guide">可直接粘贴截图或图片。支持标题、列表、引用、表格、代码，以及 <code>$行内公式$</code>、<code>$$独立公式$$</code>。</p>
                 <div class="notes-workbench">
                   <div class="notes-pane">
                     <label class="notes-pane-label" for="notes-input">MARKDOWN</label>
@@ -5865,6 +5867,7 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
     let typesetSequence = 0;
     let toastTimer = 0;
     let notePreviewTimer = 0;
+    let noteImageEditor;
     const stores = new Map();
     const storageErrors = new Map();
     const blockedStorageKeys = new Set();
@@ -6024,11 +6027,11 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       });
       const noteStore = openStore(KEY.notes, (value, type) => {
         const key = questionKey(state.currentId);
-        const editorChanged = dom.notesInput && dom.notesInput.value !== (state.notes[key] || '');
+        const editorChanged = noteImageEditor && noteImageEditor.serialize() !== (state.notes[key] || '');
         state.notes = value;
         if (!dom.notesInput || type === 'initial') return;
         if (type === 'external' && !editorChanged) {
-          dom.notesInput.value = value[key] || '';
+          noteImageEditor.load(value[key] || '');
           renderNotePreview();
           syncNotes();
         }
@@ -6203,6 +6206,10 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       dom.statusButtons.forEach(button => button.addEventListener('click', () => setStatus(button.dataset.setStatus)));
       dom.notesToggle.addEventListener('click', toggleNotes);
       dom.notesInput.addEventListener('input', noteChanged);
+      noteImageEditor = window.QuizNoteImages.attach(dom.notesInput, {
+        context: () => questionKey(state.currentId),
+        onError: error => toast(error.message)
+      });
       dom.insertReviewTemplate.addEventListener('click', insertReviewTemplate);
       dom.saveNoteButton.addEventListener('click', () => saveCurrentNote(true));
       dom.themeButton.addEventListener('click', toggleTheme);
@@ -6436,7 +6443,7 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
         steps.append(item);
       });
       dom.solutionSteps.replaceChildren(steps);
-      dom.notesInput.value = state.notes[questionKey(question.id)] || '';
+      noteImageEditor.load(state.notes[questionKey(question.id)] || '');
       const notesBlocked = !stores.has(KEY.notes);
       dom.notesInput.disabled = notesBlocked;
       dom.saveNoteButton.disabled = notesBlocked;
@@ -6731,17 +6738,18 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       if (!window.marked || !window.DOMPurify) return null;
       // 与刷题中心一致：marked 解析，DOMPurify 按白名单净化，禁止脚本、事件与危险链接。
       noteMarkdownParser = {
-        render(source) {
+        render(source, withImages) {
           const html = window.marked.parse(String(source), { gfm: true, breaks: true });
           return window.DOMPurify.sanitize(html, {
             ALLOWED_TAGS: [
               'p', 'br', 'hr', 'strong', 'em', 'del', 's', 'blockquote',
               'ul', 'ol', 'li', 'code', 'pre', 'a',
               'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-              'table', 'thead', 'tbody', 'tr', 'th', 'td'
+              'table', 'thead', 'tbody', 'tr', 'th', 'td',
+              ...(withImages ? ['img'] : [])
             ],
-            ALLOWED_ATTR: ['href', 'title', 'target', 'rel', 'colspan', 'rowspan'],
-            ALLOWED_URI_REGEXP: /^(?:https?:|mailto:)/i,
+            ALLOWED_ATTR: ['href', 'title', 'target', 'rel', 'colspan', 'rowspan', ...(withImages ? ['src', 'alt'] : [])],
+            ALLOWED_URI_REGEXP: withImages ? /^(?:https?:|mailto:|data:image\/(?:png|jpeg|gif|webp);base64,)/i : /^(?:https?:|mailto:)/i,
             FORBID_TAGS: ['script', 'style', 'iframe', 'form', 'input', 'button'],
             FORBID_ATTR: ['style', 'id', 'srcset', 'onerror', 'onload']
           });
@@ -6775,12 +6783,12 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       return { source: protectedSource, formulas, mathToken };
     }
 
-    function renderNoteMarkdown(source) {
+    function renderNoteMarkdown(source, withImages = false) {
       const value = String(source || '');
       if (!value.trim()) return '<p class="notes-preview-empty">开始输入后，Markdown 与数学公式会显示在这里。</p>';
       const protectedNote = protectNoteMath(value);
       const parser = getNoteMarkdownParser();
-      let rendered = parser ? parser.render(protectedNote.source) : renderRichText(protectedNote.source);
+      let rendered = parser ? parser.render(protectedNote.source, withImages) : renderRichText(protectedNote.source);
       protectedNote.formulas.forEach((formula, index) => {
         rendered = rendered.replaceAll(protectedNote.mathToken(index), () => escapeHtml(formula));
       });
@@ -6790,14 +6798,14 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
     function renderNotePreview(withTypeset = true) {
       if (!dom.notesPreview || !dom.notesInput) return;
       clearTimeout(notePreviewTimer);
-      dom.notesPreview.innerHTML = renderNoteMarkdown(dom.notesInput.value);
+      dom.notesPreview.innerHTML = renderNoteMarkdown(noteImageEditor.serialize(), true);
       if (withTypeset) typeset([dom.notesPreview]);
     }
 
     async function saveCurrentNote(withToast) {
       if (!dom.notesInput || dom.questionCard.hidden) return true;
       const key = questionKey(state.currentId);
-      const value = dom.notesInput.value;
+      const value = noteImageEditor.serialize();
       const store = stores.get(KEY.notes);
       if (!store) {
         storageFailure(KEY.notes, new Error('笔记无法读取，已停止写入以保留原文'));

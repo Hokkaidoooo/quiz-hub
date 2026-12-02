@@ -52,6 +52,7 @@
   let state = { done: {}, wrong: [], last: null, notes: {}, drafts: {} };
   let noteEditorOpen = false;
   let notePreviewMode = false;
+  let noteImageEditor;
 
   const el = {
     viewBanks: $("#view-banks"),
@@ -741,7 +742,7 @@
     if (current.notes && typeof current.notes === "object" && !Array.isArray(current.notes)) {
       for (const [id, note] of Object.entries(current.notes)) {
         if (!questionIndex.has(id) || !note || typeof note !== "object") continue;
-        const text = String(note.text || "").slice(0, NOTE_MAX_LEN);
+        const text = String(note.text || "");
         if (!text.trim()) continue;
         notes[id] = {
           ...note,
@@ -2102,7 +2103,7 @@
     }
 
     if (el.noteInput) {
-      el.noteInput.value = existing;
+      noteImageEditor.load(existing);
       el.noteInput.dataset.questionId = String(q.id);
     }
 
@@ -2136,7 +2137,7 @@
       if (el.noteEditPanel) el.noteEditPanel.classList.add("hidden");
       else el.noteInput.classList.add("hidden");
       el.notePreview.classList.remove("hidden");
-      el.notePreview.innerHTML = renderNoteMarkdown(el.noteInput.value);
+      el.notePreview.innerHTML = renderNoteMarkdown(noteImageEditor.serialize());
       typesetMath(el.notePreview);
     } else {
       if (el.noteEditPanel) el.noteEditPanel.classList.remove("hidden");
@@ -2172,7 +2173,7 @@
   function updateNoteStatus(text, saved) {
     if (!el.noteStatus) return;
     const value = text == null && el.noteInput ? el.noteInput.value : text || "";
-    const len = String(value).length;
+    const len = window.QuizNoteImages.parse(value).text.length;
     const questionId = el.noteInput ? el.noteInput.dataset.questionId : "";
     const isSaved = saved !== false && !unsavedNoteIds.has(questionId);
     if (!isSaved) {
@@ -2188,7 +2189,7 @@
     if (!el.noteInput) return;
     const questionId = el.noteInput.dataset.questionId;
     if (!questionId) return;
-    const text = el.noteInput.value.slice(0, NOTE_MAX_LEN);
+    const text = noteImageEditor.serialize();
     if (el.noteStatus) el.noteStatus.textContent = "保存中…";
     persistNote(questionId, text);
   }
@@ -2199,20 +2200,20 @@
 
   async function persistNote(questionId, text) {
     const store = activeStateStore;
-    const clipped = String(text || "").slice(0, NOTE_MAX_LEN);
+    const content = String(text || "");
     unsavedNoteIds.add(questionId);
     const saved = await saveState((latest) => {
-      if (!clipped.trim()) {
+      if (!content.trim()) {
         delete latest.notes[questionId];
       } else {
-        latest.notes[questionId] = { text: clipped, updatedAt: Date.now() };
+        latest.notes[questionId] = { text: content, updatedAt: Date.now() };
       }
     });
     if (store !== activeStateStore) return saved;
     if (saved) unsavedNoteIds.delete(questionId);
     else unsavedNoteIds.add(questionId);
     if (el.noteInput && el.noteInput.dataset.questionId === String(questionId)) {
-      updateNoteStatus(clipped, saved);
+      updateNoteStatus(content, saved);
     }
     if (el.btnNotes && !el.viewHome.classList.contains("hidden")) {
       el.btnNotes.disabled = notedQuestions().length === 0;
@@ -2245,7 +2246,7 @@
       return;
     }
     if (!confirm("确定清空本题笔记？")) return;
-    el.noteInput.value = "";
+    noteImageEditor.load("");
     const saved = await persistNote(String(q.id), "");
     setNoteTab(notePreviewMode ? "preview" : "edit");
     updateNoteStatus("", saved);
@@ -2666,7 +2667,8 @@
     if (!src || !String(src).trim()) {
       return '<p class="note-empty">（空笔记）</p>';
     }
-    let s = String(src);
+    const note = window.QuizNoteImages.parse(src);
+    let s = note.text;
     const slots = [];
     const park = (html) => {
       slots.push(html);
@@ -2681,6 +2683,14 @@
     s = s.replace(/`([^`\n]+)`/g, (_, code) =>
       park(`<code class="note-inline-code">${escapeHtml(code)}</code>`)
     );
+
+    const renderImage = (alt, url) => {
+      const safeUrl = url && safeImageUrl(url);
+      if (!safeUrl) return park(imagePlaceholderHtml(alt || "图片"));
+      return park(`<img class="note-image" src="${escapeHtml(safeUrl)}" alt="${escapeHtml(alt || "笔记图片")}" loading="lazy" />`);
+    };
+    s = s.replace(/!\[([^\]]*)\]\[(quiz-image-[a-f0-9-]+)\]/g, (_, alt, id) => renderImage(alt, note.images.get(id)));
+    s = s.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => renderImage(alt, url.trim()));
 
     s = escapeHtml(s);
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
@@ -2974,6 +2984,10 @@
   }
   if (el.btnNoteClear) el.btnNoteClear.addEventListener("click", clearCurrentNote);
   if (el.noteInput) {
+    noteImageEditor = window.QuizNoteImages.attach(el.noteInput, {
+      context: () => `${STORAGE_KEY}:${el.noteInput.dataset.questionId}`,
+      onError: error => toast(error.message),
+    });
     el.noteInput.addEventListener("input", scheduleNoteSave);
     el.noteInput.addEventListener("blur", flushNoteSave);
   }
