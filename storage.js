@@ -33,7 +33,24 @@
       this.message = '旧版页面修改了这份记录。请先导出两页备份，再在“备份与恢复”中合并旧版页面的修改。';
     }
   }
-  const clone = value => value === undefined ? undefined : structuredClone(value);
+  // JSON 记录只需复制可变容器；字符串不可变，无需反复复制整张图片的 Base64。
+  function clone(value, copies = new Map()) {
+    if (value === null || !['object', 'function', 'symbol'].includes(typeof value)) return value;
+    if (copies.has(value)) return copies.get(value);
+    const prototype = Object.getPrototypeOf(value);
+    // 扩展字段的特殊类型沿用浏览器克隆语义，异常仍直接暴露。
+    if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {
+      const copy = structuredClone(value);
+      copies.set(value, copy);
+      return copy;
+    }
+    const copy = Array.isArray(value) ? new Array(value.length) : {};
+    copies.set(value, copy);
+    for (const [key, child] of Object.entries(value)) {
+      Object.defineProperty(copy, key, { value: clone(child, copies), enumerable: true, writable: true, configurable: true });
+    }
+    return copy;
+  }
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   function equal(a, b) {
     if (a === b) return true;

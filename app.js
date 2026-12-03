@@ -790,9 +790,9 @@
     if (store !== activeStateStore) return;
     const noteId = el.noteInput?.dataset.questionId;
     const previousNote = noteId ? getNoteText(noteId) : "";
-    const editorWasCurrent = event.type !== "local" && noteId && noteImageEditor.serialize() === previousNote;
-    state = store.value;
-    if (editorWasCurrent && getNoteText(noteId) !== previousNote) {
+    state = event.value;
+    const noteChanged = event.type !== "local" && noteId && getNoteText(noteId) !== previousNote;
+    if (noteChanged && noteImageEditor.serialize() === previousNote) {
       const { selectionStart, selectionEnd, selectionDirection } = el.noteInput;
       noteImageEditor.load(getNoteText(noteId));
       el.noteInput.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
@@ -817,7 +817,6 @@
     let saving;
     try {
       saving = typeof mutator === "function" ? store.update(mutator) : store.flush();
-      state = store.value;
     } catch (error) {
       showStorageWarning(error.message);
       return Promise.resolve(false);
@@ -1497,6 +1496,7 @@
       ...(typeof session.chapterKey === "string" ? { chapterKey: session.chapterKey } : {}),
       ...(q ? { questionId: String(q.id) } : {}),
     };
+    if (window.QuizStorage.equal(state.last, position)) return;
     saveState((latest) => {
       latest.last = position;
     });
