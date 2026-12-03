@@ -1695,7 +1695,7 @@
       el.shortcutHint.textContent = "键盘 A–E 也可作答";
     }
 
-    el.stem.innerHTML = renderStructuredContent(q.stem, "stem");
+    el.stem.innerHTML = renderStructuredContent(window.QuizStemLayout.format(q.stem), "stem");
     renderMethodHint(q);
     if (window.QuizAI) window.QuizAI.setQuestion(q, { methods: methodsForQuestion(q) });
     el.options.innerHTML = "";
@@ -2351,7 +2351,7 @@
         out.push(`<h5 class="${variant}-subheading">${heading ? heading[1] : html}</h5>`);
         continue;
       }
-      const statement = variant === "stem" && html.match(/^((?:VIII|VII|III|VI|IV|IX|II|X|V|I|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ])\s*[.．、]|[①②③④⑤⑥⑦⑧⑨⑩]|\([1-9]\)|（[1-9]）|[1-9]\))\s*([\s\S]+)$/);
+      const statement = variant === "stem" && window.QuizStemLayout.matchStatement(html);
       const bullet = html.match(/^(?:\\?[-*]|[➢•])\s+([\s\S]+)$/);
       const ordered = html.match(/^\d+[.、]\s+([\s\S]+)$/);
       if (statement || bullet || ordered) {
@@ -2361,7 +2361,7 @@
         listType = nextListType;
         listItems.push(statement ? {
           plain: html,
-          html: `<span class="statement-label">${statement[1]}</span><div>${statement[2]}</div>`,
+          html: `<span class="statement-label">${statement.label}</span><div>${statement.content}</div>`,
         } : (bullet || ordered)[1]);
         continue;
       }
