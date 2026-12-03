@@ -71,9 +71,6 @@
       const additions = urls.map(url => ({ id: `quiz-image-${crypto.randomUUID()}`, url }));
       const markdown = additions.map(({ id }) => `![粘贴图片][${id}]`).join("\n");
       const replacement = (start > 0 && text[start - 1] !== "\n" ? "\n" : "") + markdown + "\n";
-      if (input.maxLength >= 0 && text.length - (end - start) + replacement.length > input.maxLength) {
-        throw new Error(`笔记最多 ${input.maxLength} 字，请删减文字后重新粘贴。`);
-      }
       for (const { id, url } of additions) images.set(id, url);
       input.setRangeText(replacement, start, end, "end");
       input.dispatchEvent(new Event("input", { bubbles: true }));

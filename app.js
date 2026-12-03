@@ -5,7 +5,6 @@
   const THEME_KEY = "quizhub_theme_v1";
   const LAST_BANK_KEY = "quizhub_last_bank_v1";
   const BANK_META_KEY = "quizhub_bank_meta_v1";
-  const NOTE_MAX_LEN = 10000;
   const RESPONSE_MAX_LEN = 20000;
   const BANK_LOAD_TIMEOUT_MS = 20000;
   const PUBLIC_SITE_URL = "https://hokkaidoooo.github.io/quiz-hub/";
@@ -1696,7 +1695,7 @@
       el.shortcutHint.textContent = "键盘 A–E 也可作答";
     }
 
-    el.stem.innerHTML = renderMarkdownLite(q.stem);
+    el.stem.innerHTML = renderStructuredContent(q.stem, "stem");
     renderMethodHint(q);
     if (window.QuizAI) window.QuizAI.setQuestion(q, { methods: methodsForQuestion(q) });
     el.options.innerHTML = "";
@@ -2177,11 +2176,11 @@
     const questionId = el.noteInput ? el.noteInput.dataset.questionId : "";
     const isSaved = saved !== false && !unsavedNoteIds.has(questionId);
     if (!isSaved) {
-      el.noteStatus.textContent = `未保存 · 仅本页保留 · ${len}/${NOTE_MAX_LEN}`;
+      el.noteStatus.textContent = `未保存 · 仅本页保留 · ${len} 字`;
     } else if (!String(value).trim()) {
-      el.noteStatus.textContent = `自动保存 · Markdown / $公式$ · ${len}/${NOTE_MAX_LEN}`;
+      el.noteStatus.textContent = `自动保存 · Markdown / $公式$ · ${len} 字`;
     } else {
-      el.noteStatus.textContent = `已保存 · ${len}/${NOTE_MAX_LEN}`;
+      el.noteStatus.textContent = `已保存 · ${len} 字`;
     }
   }
 
@@ -2271,8 +2270,8 @@
       );
   }
 
-  function renderExplanationContent(source) {
-    if (!source) return '<p class="explanation-empty">暂无解析文本。</p>';
+  function renderStructuredContent(source, variant = "explanation") {
+    if (!source) return variant === "stem" ? "" : '<p class="explanation-empty">暂无解析文本。</p>';
     const container = document.createElement("div");
     container.innerHTML = renderMarkdownLite(source);
     const lines = [];
@@ -2310,15 +2309,22 @@
     const flushParagraph = () => {
       if (!paragraph.length) return;
       const html = paragraph.join("<br>");
-      out.push(`<div class="explanation-block">${emphasizeExplanationLead(html)}</div>`);
+      out.push(`<div class="${variant}-block">${variant === "explanation" ? emphasizeExplanationLead(html) : html}</div>`);
       paragraph = [];
     };
     const flushList = () => {
       if (!listItems.length) return;
-      const tag = listType === "ol" ? "ol" : "ul";
+      const statements = listType === "statements";
+      if (statements && listItems.length === 1) {
+        out.push(`<div class="${variant}-block">${listItems[0].plain}</div>`);
+        listType = "";
+        listItems = [];
+        return;
+      }
+      const tag = listType === "ol" || statements ? "ol" : "ul";
       out.push(
-        `<${tag} class="explanation-list">${listItems
-          .map((item) => `<li>${item}</li>`)
+        `<${tag} class="${variant}-${statements ? "statements" : "list"}">${listItems
+          .map((item) => `<li>${statements ? item.html : item}</li>`)
           .join("")}</${tag}>`
       );
       listType = "";
@@ -2329,7 +2335,7 @@
       if (line.type === "media") {
         flushParagraph();
         flushList();
-        out.push(`<div class="explanation-media-block">${line.html}</div>`);
+        out.push(`<div class="${variant}-media-block">${line.html}</div>`);
         continue;
       }
       const html = line.html.trim();
@@ -2342,17 +2348,21 @@
       if (heading || stepHeading) {
         flushParagraph();
         flushList();
-        out.push(`<h5 class="explanation-subheading">${heading ? heading[1] : html}</h5>`);
+        out.push(`<h5 class="${variant}-subheading">${heading ? heading[1] : html}</h5>`);
         continue;
       }
+      const statement = variant === "stem" && html.match(/^((?:VIII|VII|III|VI|IV|IX|II|X|V|I|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ])\s*[.．、]|[①②③④⑤⑥⑦⑧⑨⑩]|\([1-9]\)|（[1-9]）|[1-9]\))\s*([\s\S]+)$/);
       const bullet = html.match(/^(?:\\?[-*]|[➢•])\s+([\s\S]+)$/);
       const ordered = html.match(/^\d+[.、]\s+([\s\S]+)$/);
-      if (bullet || ordered) {
+      if (statement || bullet || ordered) {
         flushParagraph();
-        const nextListType = ordered ? "ol" : "ul";
+        const nextListType = statement ? "statements" : ordered ? "ol" : "ul";
         if (listType && listType !== nextListType) flushList();
         listType = nextListType;
-        listItems.push((bullet || ordered)[1]);
+        listItems.push(statement ? {
+          plain: html,
+          html: `<span class="statement-label">${statement[1]}</span><div>${statement[2]}</div>`,
+        } : (bullet || ordered)[1]);
         continue;
       }
       flushList();
@@ -2569,7 +2579,7 @@
         ? `${textLength > 1000 || hasStructuredContent ? "深度解析" : "完整解析"} · 约 ${minutes} 分钟`
         : "简短解析";
     }
-    el.explanationBody.innerHTML = renderExplanationContent(source);
+    el.explanationBody.innerHTML = renderStructuredContent(source);
     el.explanationPreview.innerHTML = renderAnswerPreview(q);
     el.btnExplanationToggle.dataset.collapsible = String(isCollapsible);
     // Subjective questions reveal the full solution as soon as the reference

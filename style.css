@@ -1047,8 +1047,63 @@ body[data-view="quiz"] #btn-reset {
   font-weight: 520;
   line-height: 1.72;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  white-space: normal;
   word-break: break-word;
+}
+
+.stem-block {
+  margin: 0 0 1em;
+}
+
+.stem-block:last-child {
+  margin-bottom: 0;
+}
+
+.stem-statements {
+  display: grid;
+  gap: 0.7em;
+  margin: 1em 0 1.2em;
+  padding: 0;
+  list-style: none;
+}
+
+.stem-statements > li {
+  display: grid;
+  grid-template-columns: 2.1em minmax(0, 1fr);
+  column-gap: 0.55em;
+  align-items: baseline;
+}
+
+.statement-label {
+  color: var(--muted);
+  font-size: 0.93em;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stem-list {
+  margin: 0.6em 0 1.1em;
+  padding-left: 1.6em;
+}
+
+.stem-list > li {
+  margin: 0.45em 0;
+}
+
+.stem-subheading {
+  margin: 1.1em 0 0.55em;
+  font: inherit;
+  font-weight: 700;
+}
+
+.stem-media-block {
+  margin: 1em 0;
+}
+
+.stem-media-block .table-scroll,
+.stem-media-block > img {
+  margin-block: 0;
 }
 
 .stem img,
