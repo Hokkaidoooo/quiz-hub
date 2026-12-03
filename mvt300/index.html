@@ -7,15 +7,7 @@
   <title>中值场 · 300 题</title>
   <script>
     (() => {
-      try {
-        const saved = JSON.parse(localStorage.getItem('mvt300:v1:preferences') || '{}');
-        const theme = saved.theme === 'dark' || saved.theme === 'light'
-          ? saved.theme
-          : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-        document.documentElement.dataset.theme = theme;
-      } catch (_) {
-        document.documentElement.dataset.theme = 'light';
-      }
+      document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 
       // 公式与 Markdown 都用刷题中心自带的本地组件，断网也能正常渲染。
       window.__mathReady = false;
@@ -5893,19 +5885,23 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
 
     async function migrateLearningRecords() {
       const flag = 'mvt300:v1:canonical-import-v2';
-      if (localStorage.getItem(flag)) return;
-      const rawStatuses = localStorage.getItem(KEY.statuses);
-      const rawNotes = localStorage.getItem(KEY.notes);
-      const statuses = window.QuizRecordSchema.canonicalMvtRecords(validateStoredMap(strictObject(rawStatuses, '掌握记录'), KEY.statuses));
-      const notes = window.QuizRecordSchema.canonicalMvtRecords(validateStoredMap(strictObject(rawNotes, '笔记'), KEY.notes));
+      const legacyKey = 'mvt300_quiz_v2';
+      const storage = window.QuizStorage;
+      if (await storage.readRaw(flag) !== null) return;
+      const [rawStatuses, rawNotes, hubRaw] = await Promise.all([KEY.statuses, KEY.notes, legacyKey].map(key => storage.readRaw(key)));
+      const readCanonical = (raw, key) => window.QuizRecordSchema.canonicalMvtRecords(
+        validateStoredMap(raw === null ? {} : storage.parse(raw, key), key)
+      );
+      const statuses = readCanonical(rawStatuses, KEY.statuses);
+      const notes = readCanonical(rawNotes, KEY.notes);
       const canonical = key => {
         const match = /^(?:q|mvt-)(\d{1,3})$/.exec(key);
         const id = match ? Number(match[1]) : 0;
         return id >= 1 && id <= 300 ? questionKey(id) : '';
       };
-      const hubRaw = localStorage.getItem('mvt300_quiz_v2');
       if (hubRaw !== null) {
-        const hub = strictObject(hubRaw, '旧题库进度');
+        const hub = storage.parse(hubRaw, legacyKey);
+        if (!hub || typeof hub !== 'object' || Array.isArray(hub)) throw new Error('旧题库进度必须是对象');
         const wrong = new Set(Array.isArray(hub.wrong) ? hub.wrong.map(String) : []);
         for (const [key, result] of Object.entries(hub.done || {})) {
           const id = canonical(key);
@@ -5920,13 +5916,13 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
         }
       }
       try {
-        await window.QuizStorage.transaction([
+        await storage.transaction([
           { key: KEY.statuses, value: statuses, expectedRaw: rawStatuses },
           { key: KEY.notes, value: notes, expectedRaw: rawNotes },
           { key: flag, raw: new Date().toISOString(), expectedRaw: null }
         ]);
       } catch (error) {
-        if (!localStorage.getItem(flag)) throw error;
+        if (!(error instanceof storage.ConflictError) || await storage.readRaw(flag) === null) throw error;
       }
     }
 
@@ -5935,7 +5931,7 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       const raw = localStorage.getItem('mvt300:ai:v1:config');
       if (raw === null) return;
       const config = strictObject(raw, '旧 AI 配置');
-      const entries = [{ key: AI_KEY.config, value: config, expectedRaw: null }];
+      const entries = [{ store: localStorage, key: AI_KEY.config, value: config, expectedRaw: null }];
       for (const store of [localStorage, sessionStorage]) {
         const secret = store.getItem('mvt300:ai:v1:api-key');
         if (secret && store.getItem(AI_KEY.secret) === null) entries.push({ store, key: AI_KEY.secret, raw: secret, expectedRaw: null });
@@ -5973,9 +5969,7 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
     function syncStorageNotice() {
       if (!dom.storageNotice) return;
       dom.storageNotice.classList.toggle('is-visible', storageErrors.size > 0);
-      dom.storageNotice.textContent = storageErrors.size
-        ? `${[...storageErrors.values()].join('；')}。原记录保留；未保存内容请通过“备份与恢复”导出。`
-        : '';
+      dom.storageNotice.textContent = [...new Set(storageErrors.values())].join(' ');
     }
 
     function validateStoredMap(value, key) {
@@ -5983,17 +5977,18 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       return window.QuizRecordSchema.validate(value, kind);
     }
 
-    function openStore(key, onValue) {
+    async function openStore(key, onValue) {
       if (stores.has(key)) return stores.get(key);
       if (blockedStorageKeys.has(key)) return null;
       try {
         const overwritePaths = key === KEY.preferences ? ['currentId', 'filter', 'chapter', 'methodId', 'notesOpen', 'theme'] : [];
-        const store = window.QuizStorage.open(key, { empty: () => ({}), normalize: value => validateStoredMap(value, key), overwritePaths, atomicPaths: key === AI_KEY.threads ? ['*'] : [] });
+        const store = await window.QuizStorage.open(key, { empty: () => ({}), normalize: value => validateStoredMap(value, key), overwritePaths, atomicPaths: key === AI_KEY.threads ? ['*'] : [] });
+        if (stores.has(key)) return stores.get(key);
         stores.set(key, store);
         store.subscribe(event => {
           if (event.type === 'error') { storageFailure(key, event.error); return; }
           onValue?.(event.value, event.type);
-          if (event.type === 'saved') {
+          if ((event.type === 'saved' || event.type === 'external') && !store.pending) {
             storageErrors.delete(key);
             syncStorageNotice();
           }
@@ -6020,29 +6015,29 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       });
     }
 
-    function initializeLearningStores() {
-      openStore(KEY.statuses, (value, type) => {
+    async function initializeLearningStores() {
+      await openStore(KEY.statuses, (value, type) => {
         state.statuses = value;
-        if (type === 'external' && dom.questionCard) renderAll({ keepPanels: true, persistPreferences: false });
+        if (type === 'external' && routeReady) renderAll({ keepPanels: true, persistPreferences: false });
       });
-      const noteStore = openStore(KEY.notes, (value, type) => {
+      const noteStore = await openStore(KEY.notes, (value, type) => {
         const key = questionKey(state.currentId);
         const editorChanged = noteImageEditor && noteImageEditor.serialize() !== (state.notes[key] || '');
         state.notes = value;
-        if (!dom.notesInput || type === 'initial') return;
+        if (!noteImageEditor || type === 'initial') return;
         if (type === 'external' && !editorChanged) {
           noteImageEditor.load(value[key] || '');
           renderNotePreview();
           syncNotes();
         }
-        if (type === 'saved') dom.saveState.textContent = '已保存到本机';
+        if ((type === 'saved' || type === 'external') && !stores.get(KEY.notes).pending) dom.saveState.textContent = '已保存到本机';
       });
       if (dom.notesInput) {
         dom.notesInput.readOnly = !noteStore;
         dom.notesInput.setAttribute('aria-readonly', String(!noteStore));
         if (!noteStore) dom.saveState.textContent = '笔记读取失败 · 请先恢复记录';
       }
-      openStore(KEY.preferences, value => { state.preferences = value; });
+      await openStore(KEY.preferences, value => { state.preferences = value; });
     }
 
     const questionKey = id => window.QuizRecordSchema.mvtQuestionKey(id);
@@ -6119,6 +6114,7 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       state.chapter = state.preferences.chapter === 'all' || knownChapters.has(state.preferences.chapter) ? state.preferences.chapter : 'all';
       state.methodId = state.preferences.methodId === 'all' || METHOD_BY_ID.has(state.preferences.methodId) ? state.preferences.methodId : 'all';
       state.notesOpen = state.preferences.notesOpen === true;
+      if (state.preferences.theme) document.documentElement.dataset.theme = state.preferences.theme;
     }
 
     function initChapters() {
@@ -6243,8 +6239,8 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       });
       dom.filterReviewShortcut.addEventListener('click', () => setFilter('review'));
       dom.exportButton.addEventListener('click', exportProgress);
-      dom.importButton.addEventListener('click', () => window.QuizBackup.open());
-      dom.backupButton.addEventListener('click', () => window.QuizBackup.open());
+      dom.importButton.addEventListener('click', exportProgress);
+      dom.backupButton.addEventListener('click', exportProgress);
       dom.copyQuestionLink.addEventListener('click', copyQuestionLink);
       dom.resetButton.addEventListener('click', resetProgress);
       dom.menuButton.addEventListener('click', openSidebar);
@@ -6285,17 +6281,29 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       document.addEventListener('keydown', keyboardShortcuts);
       window.addEventListener('popstate', restoreQuestionRoute);
       window.addEventListener('hashchange', restoreQuestionRoute);
-      window.addEventListener('quizbackuprestored', () => {
-        for (const key of [...blockedStorageKeys]) { blockedStorageKeys.delete(key); storageErrors.delete(key); }
-        storageErrors.delete('migration');
-        initializeLearningStores();
-        initAiState();
-        for (const store of stores.values()) store.refresh();
-        normalizeState();
-        renderAll({ persistPreferences: false });
-      });
+      window.addEventListener('quizbackuprestored', restoreBackupView);
       document.getElementById('ai-export-damaged').addEventListener('click', exportDamagedAiSettings);
       document.getElementById('ai-reset-damaged').addEventListener('click', resetDamagedAiSettings);
+    }
+
+    async function restoreBackupView({ detail }) {
+      for (const key of detail.keys) {
+        blockedStorageKeys.delete(key);
+        storageErrors.delete(key);
+      }
+      if (Object.values(KEY).some(key => detail.keys.includes(key))) {
+        if (storageErrors.has('migration')) {
+          try {
+            await migrateLearningRecords();
+            storageErrors.delete('migration');
+          } catch (error) { storageFailure('migration', error); }
+        }
+        await initializeLearningStores();
+        normalizeState();
+        renderAll({ persistPreferences: false });
+      }
+      if (detail.keys.includes(AI_KEY.threads)) await initAiState();
+      syncStorageNotice();
     }
 
     function currentQuestion() { return QUESTIONS.find(question => question.id === state.currentId) || QUESTIONS[0]; }
@@ -6858,7 +6866,7 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
         storageFailure(AI_KEY.config, error);
         showAiError(error.message);
       }
-      openStore(AI_KEY.threads, (value, type) => {
+      return openStore(AI_KEY.threads, (value, type) => {
         aiState.threads = sanitizeAiThreads(value);
         if (type === 'external' && aiState.open) renderAiMessages();
       });
@@ -7648,19 +7656,19 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
     function showMathNotice() { if (dom.mathNotice) dom.mathNotice.classList.add('is-visible'); }
     function showMarkdownNotice() { if (dom.markdownNotice) dom.markdownNotice.classList.add('is-visible'); }
 
-    async function exportProgress() {
-      await saveCurrentNote(false);
+    function exportProgress() {
+      saveCurrentNote(false);
       window.QuizBackup.open();
     }
 
     async function resetProgress() {
       if (!confirm('确定清空中值定理的掌握状态、错题标记和笔记吗？建议先导出备份。')) return;
-      await saveCurrentNote(false);
+      if (!await saveCurrentNote(false)) return;
       try {
-        await window.QuizStorage.transaction([
-          { key: KEY.statuses, value: {}, expectedRaw: localStorage.getItem(KEY.statuses) },
-          { key: KEY.notes, value: {}, expectedRaw: localStorage.getItem(KEY.notes) }
-        ]);
+        const storage = window.QuizStorage;
+        const keys = [KEY.statuses, KEY.notes];
+        const entries = await Promise.all(keys.map(async key => ({ key, value: {}, expectedRaw: await storage.readRaw(key) })));
+        await storage.transaction(entries);
         state.filter = 'all'; state.chapter = 'all'; state.methodId = 'all'; state.currentId = 1;
         dom.chapterSelect.value = 'all'; dom.methodSelect.value = 'all';
         renderAll();
@@ -7863,8 +7871,8 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       catch (error) { storageFailure('migration', error); }
       try { await migrateAiSettings(); }
       catch (error) { storageFailure(AI_KEY.config, error); }
-      initializeLearningStores();
-      initAiState();
+      await initializeLearningStores();
+      await initAiState();
       normalizeState();
       initChapters();
       initMethods();

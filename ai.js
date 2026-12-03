@@ -91,22 +91,26 @@ window.QuizAI = (function () {
     return raw;
   }
 
-  function loadThreads() {
+  async function loadThreads() {
     try {
-      if (unsubscribeThreads) unsubscribeThreads();
-      threadStore = window.QuizStorage.open(KEY.threads, { empty: () => ({}), normalize: normalizeThreads, atomicPaths: ['*'] });
-      threadStore.refresh();
-      if (threadStore.error) throw threadStore.error;
+      const store = await window.QuizStorage.open(KEY.threads, { empty: () => ({}), normalize: normalizeThreads, atomicPaths: ['*'] });
+      if (store.error) throw store.error;
+      if (threadStore !== store) {
+        unsubscribeThreads?.();
+        threadStore = store;
+        unsubscribeThreads = store.subscribe(event => {
+          state.threads = event.value;
+          if (event.type === 'error') showError(`AI 对话尚未保存：${event.error.message}`);
+          if (event.type === 'external' && panelOpen && !activeRequest) renderMessages();
+        });
+      }
       state.threads = threadStore.value;
       threadReadError = '';
-      unsubscribeThreads = threadStore.subscribe(event => {
-        state.threads = event.value;
-        if (event.type === 'error') showError(`AI 对话尚未保存：${event.error.message}`);
-        if (event.type === 'external' && panelOpen && !activeRequest) renderMessages();
-      });
+      return true;
     } catch (error) {
       threadReadError = `AI 对话无法读取，已停止写入以保留原记录。${error.message}`;
       showError(threadReadError);
+      return false;
     }
   }
 
@@ -693,7 +697,7 @@ window.QuizAI = (function () {
       const previous = localStorage.getItem(KEY.models);
       const cache = readJson(KEY.models, {});
       cache[normalizeQuietly(baseUrl)] = { models, ts: Date.now() };
-      await window.QuizStorage.transaction([{ key: KEY.models, expectedRaw: previous, value: cache }]);
+      await window.QuizStorage.transaction([{ store: localStorage, key: KEY.models, expectedRaw: previous, value: cache }]);
       modelCacheError = '';
     } catch (error) {
       modelCacheError = `模型列表未缓存：${error.message}`;
@@ -952,7 +956,7 @@ window.QuizAI = (function () {
 
   /* ---------------- 对外接口 ---------------- */
 
-  function init(options) {
+  async function init(options) {
     if (ready) return;
     host = Object.assign(host, options || {});
     dom.panel = document.getElementById("ai-panel");
@@ -992,7 +996,7 @@ window.QuizAI = (function () {
     dom.settingsRecovery.querySelector('#btn-ai-export-damaged').addEventListener('click', downloadDamagedSettings);
     dom.settingsRecovery.querySelector('#btn-ai-reset-damaged').addEventListener('click', resetDamagedSettings);
     loadConfig();
-    loadThreads();
+    await loadThreads();
 
     dom.overlay.addEventListener("click", close);
     document.getElementById("btn-ai-close").addEventListener("click", close);
@@ -1060,9 +1064,9 @@ window.QuizAI = (function () {
       }
     });
     window.addEventListener('quiz-ai-settings-changed', () => { if (!settingsOpen) { loadConfig(); setBusy(!!activeRequest); } });
-    window.addEventListener('quizbackuprestored', event => {
+    window.addEventListener('quizbackuprestored', async event => {
       if (!event.detail.keys.includes(KEY.threads)) return;
-      loadThreads();
+      if (!await loadThreads()) return;
       clearError();
       if (panelOpen) renderMessages();
     });

@@ -36,6 +36,7 @@
   // Every user navigation decision invalidates older asynchronous bank loads.
   // Without this token, a slow script can finish later and steal the page back.
   let bankSelectionVersion = 0;
+  let bankChooserVersion = 0;
   let methodFamilyFilter = "all";
   let lastStorageWarning = "";
   const stateStores = new Map();
@@ -219,19 +220,12 @@
     } catch (_) {}
   }
 
-  function readBankState(bank) {
-    try {
-      const raw = localStorage.getItem(bank.storageKey || `quizhub_${bank.id}_v1`);
-      const parsed = raw ? JSON.parse(raw) : null;
-      if (!parsed || typeof parsed !== "object") return null;
-      return parsed;
-    } catch (_) {
-      return null;
-    }
+  function bankStorageKey(bank) {
+    return bank.storageKey || `quizhub_${bank.id}_v1`;
   }
 
   /** 当前题库数据载入后重算概览，避免旧答案污染正确率。 */
-  function bankOverview(bank) {
+  async function bankOverview(bank) {
     // 独立页面题库的进度由它自己那一页保存，这里不去猜它的存储格式。
     if (isExternalBank(bank)) {
       return { total: bank.total || 0, done: 0, wrong: 0, notes: 0, percent: 0, accuracy: null };
@@ -239,11 +233,19 @@
     const cached = readBankMetaCache();
     const loaded = bankDataCache.get(bank.id);
     const total = loaded ? loaded.meta.total : bank.total || cached[bank.id] || 0;
-    const stored = readBankState(bank);
-    let raw = stored;
-    if (loaded && stored) {
-      try { raw = normalizeStoredState(stored, new Map(loaded.questions.map((q) => [String(q.id), q])), bank.preserveRetiredRecords === true); }
-      catch (error) { return { total, error: error.message }; }
+    let raw;
+    try {
+      await runLegacyImport(bank);
+      const key = bankStorageKey(bank);
+      const stored = await window.QuizStorage.readRaw(key);
+      if (stored !== null) {
+        const parsed = window.QuizStorage.parse(stored, key);
+        raw = loaded
+          ? normalizeStoredState(parsed, new Map(loaded.questions.map((q) => [String(q.id), q])), bank.preserveRetiredRecords === true)
+          : window.QuizRecordSchema.validate(parsed, "hub");
+      }
+    } catch (error) {
+      return { total, error: error.message };
     }
     const done = raw && raw.done && typeof raw.done === "object" ? Object.keys(raw.done).length : 0;
     const wrong = raw && Array.isArray(raw.wrong) ? raw.wrong.length : 0;
@@ -267,36 +269,32 @@
     };
   }
 
-  function runLegacyImport(bank) {
+  async function runLegacyImport(bank) {
     if (isExternalBank(bank)) return;
     if (!bank.legacy || typeof bank.legacy.read !== "function") return;
     const flag = bank.legacy.flag || `quizhub_migrated_${bank.id}`;
-    try {
-      if (localStorage.getItem(flag)) return;
-    } catch (_) {
-      return;
+    const storage = window.QuizStorage;
+    if (await storage.readRaw(flag) !== null) return;
+    const key = bankStorageKey(bank);
+    const entries = [{ key: flag, raw: String(Date.now()), expectedRaw: null }];
+    if (await storage.readRaw(key) === null) {
+      const imported = await bank.legacy.read();
+      if (imported) {
+        window.QuizRecordSchema.validate(imported, "hub");
+        entries.push({ key, value: imported, expectedRaw: null });
+      }
     }
-    let imported = null;
     try {
-      imported = bank.legacy.read();
-    } catch (_) {
-      imported = null;
+      await storage.transaction(entries);
+    } catch (error) {
+      if (!(error instanceof storage.ConflictError) || await storage.readRaw(flag) === null) throw error;
     }
-    try {
-      localStorage.setItem(flag, String(Date.now()));
-    } catch (_) {}
-    if (!imported) return;
-    const key = bank.storageKey || `quizhub_${bank.id}_v1`;
-    try {
-      if (localStorage.getItem(key)) return; // 新进度已存在，不覆盖
-      localStorage.setItem(key, JSON.stringify(imported));
-    } catch (_) {}
   }
 
-  function renderBankChooser(message) {
+  async function renderBankChooser(message) {
     if (!el.bankGrid) return;
-    document.body.dataset.bank = "";
-    el.bankGrid.innerHTML = "";
+    const version = ++bankChooserVersion;
+    const selectionVersion = bankSelectionVersion;
     if (!banks.length) {
       el.bankGrid.innerHTML =
         '<p class="bank-loading">banks.js 里还没有登记任何题库。</p>';
@@ -305,11 +303,14 @@
     if (el.banksNote) {
       el.banksNote.textContent = message || `共 ${banks.length} 个题库 · 进度分开保存`;
     }
-    banks.forEach((bank, index) => {
-      const category = /408|relax/.test(bank.id) ? "computer" : "math";
-      if (bankFilter !== "all" && category !== bankFilter) return;
+    const visible = banks.map((bank, index) => ({ bank, index }))
+      .filter(({ bank }) => bankFilter === "all" || bankFilter === (/408|relax/.test(bank.id) ? "computer" : "math"));
+    const overviews = await Promise.all(visible.map(({ bank }) => bankOverview(bank)));
+    if (version !== bankChooserVersion || selectionVersion !== bankSelectionVersion || document.body.dataset.view !== "banks") return;
+    const cards = document.createDocumentFragment();
+    visible.forEach(({ bank, index }, i) => {
       const external = isExternalBank(bank);
-      const overview = bankOverview(bank);
+      const overview = overviews[i];
       // 独立页面题库用 <a>，这样中键、右键新标签页打开都照常可用。
       const card = document.createElement(external ? "a" : "button");
       if (external) {
@@ -349,7 +350,7 @@
           <span>题量 <strong>${bank.total || "—"}</strong></span>
           <span class="bank-open-hint">进度在该页面单独保存</span>
         </div>`
-            : overview.error ? `<div class="bank-stats bank-record-error" role="status">记录格式异常，请先备份与恢复</div>` : `<div class="bank-stats">
+            : overview.error ? `<div class="bank-stats bank-record-error" role="status">${escapeHtml(overview.error)}</div>` : `<div class="bank-stats">
           <span>题量 <strong>${overview.total || "—"}</strong></span>
           <span>已做 <strong>${overview.done}</strong></span>
           <span>错题 <strong>${overview.wrong}</strong></span>
@@ -359,8 +360,9 @@
         }
       `;
       if (!external) card.addEventListener("click", () => selectBank(bank.id));
-      el.bankGrid.appendChild(card);
+      cards.appendChild(card);
     });
+    el.bankGrid.replaceChildren(cards);
     updateResumeBank();
   }
 
@@ -370,9 +372,11 @@
     noteEditorOpen = false;
     notePreviewMode = false;
     if (window.QuizAI) window.QuizAI.close();
-    renderBankChooser(message);
+    document.body.dataset.bank = "";
+    el.bankGrid.setAttribute("aria-busy", "false");
     updateTopbar();
     showView("banks");
+    return renderBankChooser(message);
   }
 
   function updateTopbar() {
@@ -423,12 +427,11 @@
     el.loadError.hidden = true;
     el.bankGrid.setAttribute("aria-busy", "true");
     return loadBankData(bank)
-      .then((loaded) => {
+      .then(async (loaded) => {
         if (selectionVersion !== bankSelectionVersion) return false;
-        el.bankGrid.setAttribute("aria-busy", "false");
-        runLegacyImport(bank);
-        activateBank(bank, loaded);
-        return true;
+        await runLegacyImport(bank);
+        if (selectionVersion !== bankSelectionVersion) return false;
+        return activateBank(bank, loaded, selectionVersion);
       })
       .catch((error) => {
         if (selectionVersion !== bankSelectionVersion) return false;
@@ -446,23 +449,27 @@
       });
   }
 
-  function activateBank(bank, loaded) {
-    const nextStorageKey = bank.storageKey || `quizhub_${bank.id}_v1`;
+  async function activateBank(bank, loaded, selectionVersion) {
+    const nextStorageKey = bankStorageKey(bank);
     const nextQuestionIndex = new Map(loaded.questions.map((q) => [String(q.id), q]));
     let nextStore = stateStores.get(bank.id);
     if (!nextStore) {
-      nextStore = window.QuizStorage.open(nextStorageKey, {
+      nextStore = await window.QuizStorage.open(nextStorageKey, {
         empty: emptyState,
         normalize: (value) => normalizeStoredState(value, nextQuestionIndex, bank.preserveRetiredRecords === true),
         overwritePaths: ["last"],
         setPaths: ["wrong", "retiredRecords.wrong"],
         atomicPaths: ["done.*", "notes.*", "drafts.*", "retiredRecords.done.*", "retiredRecords.notes.*", "retiredRecords.drafts.*"],
       });
+      if (selectionVersion !== bankSelectionVersion) return false;
       stateStores.set(bank.id, nextStore);
       nextStore.subscribe((event) => handleStateEvent(nextStore, event));
     } else if (!nextStore.pending) {
-      nextStore.refresh();
+      await nextStore.refresh();
+      if (selectionVersion !== bankSelectionVersion) return false;
+      if (nextStore.error) throw nextStore.error;
     }
+    el.bankGrid.setAttribute("aria-busy", "false");
     flushNoteSave();
     noteEditorOpen = false;
     notePreviewMode = false;
@@ -498,6 +505,8 @@
     if (window.QuizAI) window.QuizAI.setBank(bank, meta);
     updateTopbar();
     renderHome();
+    if (nextStore.error) showStorageWarning(nextStore.error.message);
+    return true;
   }
 
   /** 题库里图片是相对自己目录写的，这里补上题库根路径 */
@@ -779,8 +788,17 @@
       return;
     }
     if (store !== activeStateStore) return;
+    const noteId = el.noteInput?.dataset.questionId;
+    const previousNote = noteId ? getNoteText(noteId) : "";
+    const editorWasCurrent = event.type !== "local" && noteId && noteImageEditor.serialize() === previousNote;
     state = store.value;
-    if (event.type === "saved" && !store.pending) {
+    if (editorWasCurrent && getNoteText(noteId) !== previousNote) {
+      const { selectionStart, selectionEnd, selectionDirection } = el.noteInput;
+      noteImageEditor.load(getNoteText(noteId));
+      el.noteInput.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+      updateNoteStatus();
+    }
+    if ((event.type === "saved" || event.type === "external") && !store.pending) {
       lastStorageWarning = "";
       el.storageWarning.hidden = true;
       unsavedNoteIds.clear();
@@ -788,7 +806,6 @@
     }
     if (event.type !== "external") return;
     if (document.body.dataset.view === "home") renderHome();
-    else if (document.body.dataset.view === "banks") renderBankChooser();
     else if (document.body.dataset.view === "quiz" && !document.activeElement?.matches("textarea")) {
       renderQuestion(null, { rememberPosition: false });
     }
@@ -806,7 +823,7 @@
       return Promise.resolve(false);
     }
     return saving.then(() => true, (error) => {
-      if (store === activeStateStore) showStorageWarning(`${error.message} 本页未保存的操作仍保留，请重试保存或导出备份。`);
+      if (store === activeStateStore) showStorageWarning(error.message);
       return false;
     });
   }
@@ -816,12 +833,14 @@
     lastStorageWarning = message;
     if (el.storageWarning) {
       el.storageWarning.textContent = message;
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.className = "btn btn-ghost";
-      retry.textContent = "重试保存";
-      retry.addEventListener("click", () => saveState().then((saved) => { if (saved) toast("记录已保存"); }));
-      el.storageWarning.appendChild(retry);
+      if (activeStateStore?.pending && !(activeStateStore.error instanceof window.QuizStorage.ConflictError)) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "btn btn-ghost";
+        retry.textContent = "重试保存";
+        retry.addEventListener("click", () => saveState().then((saved) => { if (saved) toast("记录已保存"); }));
+        el.storageWarning.appendChild(retry);
+      }
       el.storageWarning.hidden = false;
       el.storageWarning.setAttribute("aria-live", "assertive");
     } else {
@@ -3051,18 +3070,21 @@
   }
   window.addEventListener("pagehide", flushNoteSave);
   window.addEventListener("popstate", restoreRoute);
-  window.addEventListener("quizbackuprestored", () => {
-    for (const [bank, store] of stateStores) {
-      if (store.dispose()) stateStores.delete(bank);
-    }
-    activeStateStore = null;
-    activeBank = null;
-    data = null;
-    restoreRoute();
+  window.addEventListener("quizstoragechange", ({ detail }) => {
+    if (document.body.dataset.view !== "banks" || el.bankGrid.getAttribute("aria-busy") === "true") return;
+    if (detail.type !== "saved" && detail.type !== "external") return;
+    if (banks.some(bank => !isExternalBank(bank) && bankStorageKey(bank) === detail.key)) renderBankChooser();
+  });
+  window.addEventListener("quizbackuprestored", ({ detail }) => {
+    if (document.body.dataset.view === "banks") renderBankChooser();
+    else if (detail.keys.includes(activeStateStore?.key)) restoreRoute();
   });
 
   if (el.btnBanks) el.btnBanks.addEventListener("click", () => showBankChooser());
-  el.btnBackup.addEventListener("click", () => window.QuizBackup.open());
+  el.btnBackup.addEventListener("click", () => {
+    flushNoteSave();
+    window.QuizBackup.open();
+  });
   el.btnRetryLoad.addEventListener("click", () => selectBank(failedBankId));
   el.btnResumeBank.addEventListener("click", async () => {
     if (await selectBank(el.btnResumeBank.dataset.bank)) continueLast();
@@ -3091,46 +3113,38 @@
   applyTheme(document.documentElement.dataset.theme, false);
   configureAccessibility();
 
-  if (window.QuizAI) {
-    window.QuizAI.init({
-      toast,
-      escapeHtml,
-      typesetMath,
-      onOpen: () => {
-        const q = currentQ();
-        if (q) window.QuizAI.setQuestion(q, { methods: methodsForQuestion(q) });
-      },
-    });
-  }
-
   async function startApp() {
-    if (!banks.length) {
-      showBankChooser();
-      return;
+    if (window.QuizAI) {
+      await window.QuizAI.init({
+        toast,
+        escapeHtml,
+        typesetMath,
+        onOpen: () => {
+          const q = currentQ();
+          if (q) window.QuizAI.setQuestion(q, { methods: methodsForQuestion(q) });
+        },
+      });
     }
+    updateTopbar();
+    if (!banks.length) return showBankChooser();
+    if (location.hash) return restoreRoute();
     let lastBankId = "";
     try {
       lastBankId = localStorage.getItem(LAST_BANK_KEY) || "";
     } catch (_) {}
-    // 旧程序的进度先迁移，题库卡片才能一上来就显示真实数字
-    banks.forEach(runLegacyImport);
-    renderBankChooser();
-    updateTopbar();
-    if (location.hash) {
-      await restoreRoute();
-      return;
-    }
     history.replaceState({ quizhub: true }, "", routeHash({ view: "banks" }));
     restoringRoute = false;
     // 独立页面题库不自动恢复：否则上次刷过它，这里一打开就会被弹去那一页，回不到题库列表。
     const lastBank = lastBankId ? bankById(lastBankId) : null;
     if (lastBank && !isExternalBank(lastBank)) {
       showView("banks");
-      selectBank(lastBankId, { silent: true });
-      return;
+      return selectBank(lastBankId, { silent: true });
     }
-    showBankChooser();
+    return showBankChooser();
   }
 
-  startApp();
+  startApp().catch(error => {
+    console.error(error);
+    showBankChooser(error.message);
+  });
 })();
