@@ -6,7 +6,6 @@
   const LAST_BANK_KEY = "quizhub_last_bank_v1";
   const BANK_META_KEY = "quizhub_bank_meta_v1";
   const RESPONSE_MAX_LEN = 20000;
-  const BANK_LOAD_TIMEOUT_MS = 20000;
   const PUBLIC_SITE_URL = "https://hokkaidoooo.github.io/quiz-hub/";
   const EXPLANATION_COLLAPSE_LENGTH = 300;
   const EMPTY_META = { total: 0, subjects: [], chapters: {} };
@@ -31,8 +30,6 @@
   // 1576 题量级下每次 filter 全表会明显拖慢渲染。
   let questionsBySubject = new Map();
   let questionsByChapter = new Map();
-  const bankDataCache = new Map();
-  const bankLoaders = new Map();
   // Every user navigation decision invalidates older asynchronous bank loads.
   // Without this token, a slow script can finish later and steal the page back.
   let bankSelectionVersion = 0;
@@ -66,6 +63,7 @@
     brandTitle: $("#brand-title"),
     brandSub: $("#brand-sub"),
     btnBanks: $("#btn-banks"),
+    btnSearch: $("#btn-search"),
     btnMethods: $("#btn-methods"),
     methodsTitle: $("#methods-title"),
     methodFilter: $("#method-filter"),
@@ -159,45 +157,10 @@
     return banks.find((bank) => bank.id === id) || null;
   }
 
-  /** 题库数据文件是普通 script，file:// 下也能加载；同一题库只加载一次 */
-  function loadBankData(bank) {
-    if (bankDataCache.has(bank.id)) return Promise.resolve(bankDataCache.get(bank.id));
-    if (bankLoaders.has(bank.id)) return bankLoaders.get(bank.id);
-
-    const loader = new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      const timer = setTimeout(() => {
-        script.remove();
-        reject(new Error(`「${bank.name}」载入超时，请检查网络后重试。`));
-      }, BANK_LOAD_TIMEOUT_MS);
-      script.src = bank.data;
-      script.async = false;
-      script.addEventListener("load", () => {
-        clearTimeout(timer);
-        const loaded = window.QUESTIONS_DATA;
-        // 各题库数据文件都写同一个全局变量，取走后立刻清掉，避免互相串味。
-        window.QUESTIONS_DATA = undefined;
-        script.remove();
-        if (!loaded || !Array.isArray(loaded.questions) || !loaded.questions.length) {
-          reject(new Error(`题库「${bank.name}」的数据文件没有输出题目`));
-          return;
-        }
-        if (!loaded.meta) loaded.meta = { total: loaded.questions.length, subjects: [], chapters: {} };
-        if (!Number.isFinite(loaded.meta.total)) loaded.meta.total = loaded.questions.length;
-        bankDataCache.set(bank.id, loaded);
-        rememberBankMeta(bank.id, loaded.meta.total);
-        resolve(loaded);
-      });
-      script.addEventListener("error", () => {
-        clearTimeout(timer);
-        script.remove();
-        reject(new Error(`「${bank.name}」载入失败，请检查网络后重试。`));
-      });
-      document.head.appendChild(script);
-    });
-    loader.then(() => bankLoaders.delete(bank.id), () => bankLoaders.delete(bank.id));
-    bankLoaders.set(bank.id, loader);
-    return loader;
+  async function loadBankData(bank) {
+    const loaded = await window.QuizBankData.load(bank);
+    rememberBankMeta(bank.id, loaded.meta.total);
+    return loaded;
   }
 
   /** 记住各题库的真实题量，题库选择页不用先加载数据也能显示进度 */
@@ -231,7 +194,7 @@
       return { total: bank.total || 0, done: 0, wrong: 0, notes: 0, percent: 0, accuracy: null };
     }
     const cached = readBankMetaCache();
-    const loaded = bankDataCache.get(bank.id);
+    const loaded = window.QuizBankData.peek(bank.id);
     const total = loaded ? loaded.meta.total : bank.total || cached[bank.id] || 0;
     let raw;
     try {
@@ -884,6 +847,7 @@
 
   function showView(name) {
     document.body.dataset.view = name;
+    el.btnSearch.hidden = name === "banks" || !activeBank;
     syncLocationNav(name);
     const views = {
       banks: el.viewBanks,
@@ -2976,8 +2940,34 @@
     }
   }
 
+  const questionSearch = window.QuizSearch.create({
+    getCurrentBankId: () => activeBank?.id,
+    beforeOpen: () => { flushNoteSave(); },
+    onSelect: async result => {
+      const bank = bankById(result.bankId);
+      if (!bank) throw new Error("该题库已不可用，请重新检索。");
+      if (isExternalBank(bank)) {
+        if (activeStateStore?.pending) await activeStateStore.flush();
+        location.assign(result.url);
+        return;
+      }
+      const url = new URL(result.url);
+      history.pushState({ quizhub: true }, "", url.hash);
+      await restoreRoute();
+      if (String(currentQ()?.id) !== result.questionId) throw new Error("题目未能打开，请重试。");
+      if (result.note) requestAnimationFrame(() => {
+        const heading = $("#note-heading");
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: "center" });
+      });
+    },
+  });
+  el.btnSearch.addEventListener("click", () => questionSearch.open());
+
   /* ---- keyboard ---- */
   document.addEventListener("keydown", (e) => {
+    if (document.querySelector("#quiz-search[open]")) return;
     if (e.key === "Escape") {
       if (window.QuizAI && window.QuizAI.handleEscape()) {
         e.preventDefault();

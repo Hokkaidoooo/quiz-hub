@@ -29,6 +29,7 @@
     </script>
     <link rel="stylesheet" href="vendor/katex/katex.min.css" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="search.css" />
   </head>
   <body>
     <div class="app">
@@ -65,6 +66,7 @@
               <span>题库首页</span>
             </button>
           </nav>
+          <button type="button" class="btn" id="btn-search" aria-haspopup="dialog" aria-controls="quiz-search" hidden>检索题目和笔记</button>
           <button type="button" class="btn btn-ghost" id="btn-theme" aria-pressed="false">
             ☾ 暗色
           </button>
@@ -501,6 +503,8 @@
     <script defer src="backup.js"></script>
     <script defer src="note-images.js"></script>
     <script defer src="stem-layout.js"></script>
+    <script defer src="bank-data.js"></script>
+    <script defer src="search.js"></script>
     <script defer src="app.js"></script>
   </body>
 </html>

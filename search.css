@@ -1,0 +1,80 @@
+.quiz-search {
+  --search-bg: var(--card, #fff);
+  --search-text: var(--text, #22272d);
+  --search-muted: var(--muted, #606a75);
+  --search-border: var(--border, #d8dee5);
+  --search-accent: var(--primary, #5c54b5);
+  box-sizing: border-box;
+  width: min(780px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  padding: 24px;
+  overflow: auto;
+  border: 1px solid var(--search-border);
+  border-radius: 18px;
+  color: var(--search-text);
+  background: var(--search-bg);
+  font: 15px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif;
+  box-shadow: 0 18px 65px #0003;
+}
+.quiz-search *, .quiz-search *::before, .quiz-search *::after { box-sizing: border-box; }
+.quiz-search::backdrop { background: #11182780; }
+.search-heading, .search-input-row, .search-filters { display: flex; align-items: center; gap: 12px; }
+.search-heading { justify-content: space-between; margin-bottom: 18px; }
+.search-heading h2 { margin: 0; color: inherit; font-family: inherit; font-size: 20px; line-height: 1.4; font-weight: 700; }
+.search-label { display: block; font-weight: 600; margin-bottom: 6px; }
+.quiz-search input[type="search"], .quiz-search select {
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--search-border);
+  border-radius: 9px;
+  color: inherit;
+  background: var(--search-bg);
+  font: inherit;
+}
+.quiz-search input[type="search"] { flex: 1; width: 100%; }
+.quiz-search input[type="checkbox"] { width: 18px; height: 18px; flex-shrink: 0; margin: 0; accent-color: var(--search-accent); }
+.search-button {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--search-border);
+  border-radius: 9px;
+  background: var(--search-bg);
+  color: var(--search-text);
+  font: inherit;
+}
+.search-primary { background: var(--search-accent); color: var(--search-bg); border-color: var(--search-accent); }
+.search-filters { justify-content: space-between; flex-wrap: wrap; margin-top: 12px; }
+.search-filters label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#search-scope { margin-top: 14px; border: 1px solid var(--search-border); border-radius: 10px; padding: 10px 12px; }
+#search-scope summary { cursor: pointer; overflow-wrap: anywhere; }
+#search-banks { border: 0; padding: 10px 0 0; margin: 0; min-width: 0; }
+#search-banks legend { padding: 8px 0 0; color: var(--search-muted); font-size: 13px; }
+#search-banks label { display: flex; gap: 10px; align-items: center; min-height: 42px; cursor: pointer; }
+.search-status { margin: 16px 0 10px; color: var(--search-muted); font-size: 13px; }
+.search-errors { border: 1px solid #b86d28; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.search-errors p { margin: 0 0 6px; }
+.search-results { display: grid; gap: 10px; }
+.search-result { display: grid; gap: 6px; text-decoration: none; color: inherit; border: 1px solid var(--search-border); border-radius: 12px; padding: 14px; overflow-wrap: anywhere; }
+.search-result:hover { border-color: var(--search-accent); background: var(--primary-soft, #eeecfb); }
+.search-result strong { font-size: 15px; font-weight: 650; }
+.search-result-meta { color: var(--search-muted); font-size: 12px; }
+.search-result-snippet { color: var(--search-text); font-size: 14px; white-space: pre-wrap; }
+.quiz-search mark { color: inherit; background: #ffc84d66; border-radius: 2px; }
+.quiz-search :focus-visible { outline: 3px solid var(--search-accent); outline-offset: 3px; }
+.search-more { margin: 16px auto 0; }
+.quiz-search [hidden] { display: none !important; }
+html[data-theme="dark"] .quiz-search { --search-bg: var(--card, #202428); --search-text: var(--text, #eef2f5); --search-muted: var(--muted, #adb6bf); --search-border: var(--border, #414950); --search-accent: var(--primary, #a59df1); }
+@media (max-width: 560px) {
+  .quiz-search { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 16px; border-radius: 14px; }
+  .search-heading { gap: 8px; }
+  .search-heading h2 { font-size: 18px; }
+  .search-input-row { gap: 8px; }
+  .search-result { padding: 12px; }
+}

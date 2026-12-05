@@ -98,6 +98,9 @@ window.QUIZ_BANKS = [
       "独立页面"
     ],
     "href": "mvt300/index.html",
+    "searchData": "mvt300/questions.js",
+    "searchFormat": "mvt",
+    "storageKey": "mvt300:v1:notes",
     "total": 300
   }
 ];
