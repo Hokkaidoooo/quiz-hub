@@ -1606,7 +1606,9 @@ html[data-theme="dark"] .answer-summary-key {
 }
 
 .stem table,
-.explanation table {
+.explanation table,
+.note-snippet table,
+.note-preview table {
   width: max-content;
   max-width: none;
   margin: 0;
@@ -1649,14 +1651,20 @@ html[data-theme="dark"] .answer-summary-key {
 .stem td,
 .stem th,
 .explanation td,
-.explanation th {
+.explanation th,
+.note-snippet td,
+.note-snippet th,
+.note-preview td,
+.note-preview th {
   padding: 7px 10px;
   border: 1px solid var(--border);
   text-align: left;
 }
 
 .stem tr:nth-child(even),
-.explanation tr:nth-child(even) {
+.explanation tr:nth-child(even),
+.note-snippet tr:nth-child(even),
+.note-preview tr:nth-child(even) {
   background: color-mix(in srgb, var(--session-soft) 34%, transparent);
 }
 
@@ -1686,11 +1694,12 @@ html[data-theme="dark"] .answer-summary-key {
   margin-top: 12px;
   padding: 12px 14px;
   overflow-x: auto;
-  border: 1px dashed var(--control-border);
+  border: 1px solid var(--border);
   border-radius: 11px;
   background: var(--card-strong);
   color: var(--explanation-text);
-  font-size: 0.9rem;
+  font-size: 0.96rem;
+  line-height: 1.8;
   word-break: break-word;
 }
 
@@ -1757,9 +1766,66 @@ html[data-theme="dark"] .answer-summary-key {
 .note-preview {
   overflow-x: auto;
   color: var(--explanation-text);
-  font-size: 0.94rem;
-  line-height: 1.65;
+  font-size: 0.96rem;
+  line-height: 1.8;
   word-break: break-word;
+}
+
+.note-snippet > :first-child,
+.note-preview > :first-child {
+  margin-top: 0;
+}
+
+.note-snippet > :last-child,
+.note-preview > :last-child {
+  margin-bottom: 0;
+}
+
+.note-snippet p,
+.note-preview p {
+  margin: 0.8em 0;
+}
+
+.note-snippet blockquote,
+.note-preview blockquote {
+  margin: 1em 0;
+  padding: 0.15em 1em;
+  border-left: 3px solid var(--session-accent);
+  border-radius: 0 7px 7px 0;
+  background: var(--session-soft);
+}
+
+.note-snippet hr,
+.note-preview hr {
+  height: 0;
+  margin: 1.5em 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.note-snippet a,
+.note-preview a {
+  color: var(--primary);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.note-snippet .katex-display,
+.note-preview .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 3px 0;
+}
+
+.note-snippet table,
+.note-preview table {
+  word-break: normal;
+}
+
+.note-snippet th,
+.note-preview th {
+  background: var(--surface-neutral);
 }
 
 .note-toolbar {
@@ -1791,18 +1857,48 @@ html[data-theme="dark"] .answer-summary-key {
 }
 
 .note-heading {
-  margin: 0.45em 0 0.3em;
+  margin: 1.35em 0 0.55em;
   color: var(--explanation-title);
-  line-height: 1.35;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
+h1.note-heading { font-size: 1.5em; }
+h2.note-heading { font-size: 1.32em; }
+h3.note-heading { font-size: 1.18em; }
+h4.note-heading { font-size: 1.08em; }
+h5.note-heading { font-size: 1.02em; }
+h6.note-heading { font-size: 1em; }
+
+h1.note-heading,
+h2.note-heading {
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--border);
+}
+
+.note-heading code { font-size: 0.9em; }
+
 .note-list {
-  margin: 0.4em 0 0.55em 1.2em;
-  padding: 0;
+  margin: 0.7em 0;
+  padding-left: 1.6em;
 }
 
 .note-list li {
-  margin: 0.18em 0;
+  margin: 0.3em 0;
+}
+
+.note-list .note-list { margin: 0.25em 0; }
+
+.note-list .note-task {
+  list-style: none;
+  margin-left: -1.3em;
+}
+
+.note-task-check {
+  display: inline-block;
+  min-width: 1.1em;
+  color: var(--session-accent);
 }
 
 .note-inline-code,
@@ -1815,14 +1911,17 @@ html[data-theme="dark"] .answer-summary-key {
   padding: 0.1em 0.35em;
   border-radius: 4px;
   background: var(--surface-neutral);
+  overflow-wrap: anywhere;
 }
 
 .note-code {
-  margin: 0.55em 0;
-  padding: 11px 13px;
+  margin: 1em 0;
+  padding: 13px 15px;
   overflow-x: auto;
+  border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--surface-neutral);
+  line-height: 1.65;
 }
 
 .note-code code {

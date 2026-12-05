@@ -2064,9 +2064,10 @@
     el.notePanel.setAttribute("aria-hidden", "true");
     if (el.btnNoteToggle) el.btnNoteToggle.setAttribute("aria-expanded", "false");
     if (el.noteBody) el.noteBody.classList.add("hidden");
+    if (el.notePreview) renderNoteContent(el.notePreview, null);
     if (el.noteSnippet) {
       el.noteSnippet.classList.add("hidden");
-      el.noteSnippet.innerHTML = "";
+      renderNoteContent(el.noteSnippet, null);
     }
   }
 
@@ -2093,20 +2094,20 @@
       if (el.noteBody) el.noteBody.classList.remove("hidden");
       if (el.noteSnippet) {
         el.noteSnippet.classList.add("hidden");
-        el.noteSnippet.innerHTML = "";
+        renderNoteContent(el.noteSnippet, null);
       }
       setNoteTab(notePreviewMode ? "preview" : "edit");
       updateNoteStatus(existing);
     } else {
       if (el.noteBody) el.noteBody.classList.add("hidden");
+      if (el.notePreview) renderNoteContent(el.notePreview, null);
       if (el.noteSnippet) {
         if (existing) {
           el.noteSnippet.classList.remove("hidden");
-          el.noteSnippet.innerHTML = renderNoteMarkdown(existing);
-          typesetMath(el.noteSnippet);
+          renderNoteContent(el.noteSnippet, existing);
         } else {
           el.noteSnippet.classList.add("hidden");
-          el.noteSnippet.innerHTML = "";
+          renderNoteContent(el.noteSnippet, null);
         }
       }
     }
@@ -2119,12 +2120,12 @@
       if (el.noteEditPanel) el.noteEditPanel.classList.add("hidden");
       else el.noteInput.classList.add("hidden");
       el.notePreview.classList.remove("hidden");
-      el.notePreview.innerHTML = renderNoteMarkdown(noteImageEditor.serialize());
-      typesetMath(el.notePreview);
+      renderNoteContent(el.notePreview, noteImageEditor.serialize());
     } else {
       if (el.noteEditPanel) el.noteEditPanel.classList.remove("hidden");
       else el.noteInput.classList.remove("hidden");
       el.notePreview.classList.add("hidden");
+      renderNoteContent(el.notePreview, null);
     }
     if (el.btnNoteEdit) {
       el.btnNoteEdit.classList.toggle("active", !notePreviewMode);
@@ -2699,79 +2700,130 @@
     return s;
   }
 
-  /** 笔记用：在轻量 Markdown 上增加标题/列表/加粗/代码，并保留数学公式 */
+  const NOTE_MATH = /^(?:\$\$[\s\S]+?(?<!\\)\$\$|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|\$(?!\$)(?:\\.|[^$\n])+(?<!\\)\$)/;
+  const NOTE_MATH_IN_TEXT = new RegExp("(?<!\\\\)" + NOTE_MATH.source.slice(1), "g");
+
+  function renderNoteContent(container, source) {
+    for (const wrapper of container.querySelectorAll(".table-scroll")) {
+      tableResizeObservers.get(wrapper)?.disconnect();
+      tableResizeObservers.delete(wrapper);
+    }
+    container.replaceChildren(...(source === null ? [] : [renderNoteMarkdown(source)]));
+    if (source === null) return;
+    typesetMath(container);
+    prepareScrollableTables(container);
+  }
+
+  function noteMathExtension(level) {
+    return {
+      name: "noteMath" + level,
+      level,
+      start: (source) => source.search(level === "block" ? /^(?:\$\$|\\\[)/m : /\$|\\[\[(]/),
+      tokenizer(source) {
+        const match = NOTE_MATH.exec(source);
+        if (!match) return;
+        if (level === "block" && !/^(?:\$\$|\\\[)/.test(match[0])) return;
+        return { type: "noteMath" + level, raw: match[0], text: match[0] };
+      },
+      renderer: ({ text }) => escapeHtml(text),
+    };
+  }
+
+  function tokenizeNoteTable(source) {
+    const delimiter = source.split("\n", 2)[1];
+    if (!delimiter || !/^[\s|:-]+$/.test(delimiter) || !delimiter.includes("-")) return false;
+    // 表格先分列、后解析行内语法；仅在分列时保护公式里的竖线。
+    const end = source.indexOf("\n\n");
+    const candidate = end < 0 ? source : source.slice(0, end + 1);
+    const formulas = [];
+    let prefix = "QUIZTABLEMATH";
+    while (candidate.includes(prefix)) prefix += "X";
+    const masked = candidate.replace(NOTE_MATH_IN_TEXT, (formula) => {
+      formulas.push(formula);
+      return prefix + (formulas.length - 1) + "END";
+    });
+    const token = window.marked.Tokenizer.prototype.table.call(this, masked);
+    if (!token || !formulas.length) return token;
+    const restore = (text) => text.replace(new RegExp(prefix + "(\\d+)END", "g"), (_, index) => formulas[Number(index)]);
+    token.raw = restore(token.raw);
+    for (const cell of [...token.header, ...token.rows.flat()]) {
+      cell.text = restore(cell.text);
+      cell.tokens = this.lexer.inline(cell.text);
+    }
+    return token;
+  }
+
+  /** 使用 GFM 解析笔记结构；公式和本地图片保留原有语义。 */
   function renderNoteMarkdown(src) {
     if (!src || !String(src).trim()) {
-      return '<p class="note-empty">（空笔记）</p>';
+      const empty = document.createElement("p");
+      empty.className = "note-empty";
+      empty.textContent = "（空笔记）";
+      return empty;
+    }
+    if (!window.marked?.Marked || !window.DOMPurify?.sanitize) {
+      throw new Error("笔记 Markdown 组件未加载，请刷新页面后重试。");
     }
     const note = window.QuizNoteImages.parse(src);
-    let s = note.text;
-    const slots = [];
-    const park = (html) => {
-      slots.push(html);
-      return `%%SLOT${slots.length - 1}%%`;
-    };
-
-    s = s.replace(/```([^\n`]*)\n?([\s\S]*?)```/g, (_, _lang, code) =>
-      park(`<pre class="note-code"><code>${escapeHtml(String(code).replace(/\n$/, ""))}</code></pre>`)
-    );
-    s = s.replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => park(`$$${escapeHtml(m)}$$`));
-    s = s.replace(/\$([^\$\n]+?)\$/g, (_, m) => park(`$${escapeHtml(m)}$`));
-    s = s.replace(/`([^`\n]+)`/g, (_, code) =>
-      park(`<code class="note-inline-code">${escapeHtml(code)}</code>`)
-    );
-
-    const renderImage = (alt, url) => {
-      const safeUrl = url && safeImageUrl(url);
-      if (!safeUrl) return park(imagePlaceholderHtml(alt || "图片"));
-      return park(`<img class="note-image" src="${escapeHtml(safeUrl)}" alt="${escapeHtml(alt || "笔记图片")}" loading="lazy" />`);
-    };
-    s = s.replace(/!\[([^\]]*)\]\[(quiz-image-[a-f0-9-]+)\]/g, (_, alt, id) => renderImage(alt, note.images.get(id)));
-    s = s.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => renderImage(alt, url.trim()));
-
-    s = escapeHtml(s);
-    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    s = s.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
-
-    const lines = s.split("\n");
-    const out = [];
-    let inList = false;
-    const closeList = () => {
-      if (inList) {
-        out.push("</ul>");
-        inList = false;
-      }
-    };
-
-    for (const line of lines) {
-      const heading = line.match(/^(#{1,3})\s+(.+)$/);
-      if (heading) {
-        closeList();
-        const level = heading[1].length + 3; // h4–h6
-        out.push(`<h${level} class="note-heading">${heading[2]}</h${level}>`);
-        continue;
-      }
-      const listItem = line.match(/^[-*]\s+(.+)$/);
-      if (listItem) {
-        if (!inList) {
-          out.push('<ul class="note-list">');
-          inList = true;
-        }
-        out.push(`<li>${listItem[1]}</li>`);
-        continue;
-      }
-      closeList();
-      if (line.trim() === "") {
-        out.push("<br>");
-      } else {
-        out.push(`${line}<br>`);
-      }
+    const images = [];
+    const parser = new window.marked.Marked({
+      gfm: true,
+      breaks: true,
+      extensions: [noteMathExtension("inline"), noteMathExtension("block")],
+      tokenizer: { table: tokenizeNoteTable },
+      renderer: {
+        html: ({ text }) => /^<br\s*\/?>$/i.test(text.trim()) ? "<br>" : escapeHtml(text),
+        image({ text, href }) {
+          const url = safeImageUrl(note.images.get(href) ?? href);
+          if (!url) return imagePlaceholderHtml(text || "图片");
+          images.push({ url, alt: text || "笔记图片" });
+          return '<img data-note-image="' + (images.length - 1) + '">';
+        },
+        link({ tokens, href }) {
+          const label = this.parser.parseInline(tokens);
+          const url = safeLinkUrl(href);
+          return url ? '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + label + "</a>" : label;
+        },
+        heading({ tokens, depth }) {
+          return "<h" + depth + ' class="note-heading">' + this.parser.parseInline(tokens) + "</h" + depth + ">\n";
+        },
+        checkbox: ({ checked }) => '<span class="note-task-check" role="img" aria-label="' + (checked ? "已完成" : "未完成") + '">' + (checked ? "☑" : "☐") + "</span> ",
+      },
+    });
+    const lexer = new window.marked.Lexer(parser.defaults);
+    // 仅登记短引用，避免 Markdown 解析和 HTML 清理反复扫描 Base64。
+    for (const id of note.images.keys()) lexer.tokens.links[id] = { href: id, title: null };
+    const html = parser.parser(lexer.lex(note.text));
+    const content = window.DOMPurify.sanitize(html, {
+      ALLOWED_TAGS: ["p", "br", "hr", "strong", "em", "del", "blockquote", "ul", "ol", "li", "code", "pre", "a", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td", "img", "span"],
+      ALLOWED_ATTR: ["class", "href", "target", "rel", "align", "start", "role", "aria-label", "data-note-image"],
+      ALLOW_DATA_ATTR: false,
+      RETURN_DOM_FRAGMENT: true,
+    });
+    for (const image of content.querySelectorAll("img[data-note-image]")) {
+      const item = images[Number(image.dataset.noteImage)];
+      image.className = "note-image";
+      image.loading = "lazy";
+      image.alt = item.alt;
+      image.setAttribute("src", item.url);
+      image.removeAttribute("data-note-image");
     }
-    closeList();
-
-    s = out.join("");
-    s = s.replace(/%%SLOT(\d+)%%/g, (m, i) => slots[Number(i)] || escapeHtml(m));
-    return s;
+    for (const list of content.querySelectorAll("ul, ol")) list.classList.add("note-list");
+    for (const checkbox of content.querySelectorAll(".note-task-check")) checkbox.closest("li").classList.add("note-task");
+    for (const pre of content.querySelectorAll("pre")) pre.classList.add("note-code");
+    for (const code of content.querySelectorAll("code:not(pre code)")) code.classList.add("note-inline-code");
+    for (const cell of content.querySelectorAll("th[align], td[align]")) {
+      const align = cell.getAttribute("align");
+      if (["left", "center", "right"].includes(align)) cell.style.textAlign = align;
+      cell.removeAttribute("align");
+    }
+    for (const table of content.querySelectorAll("table")) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "table-scroll";
+      table.before(wrapper);
+      wrapper.appendChild(table);
+    }
+    return content;
   }
 
   function sanitizeTableHtml(source) {
