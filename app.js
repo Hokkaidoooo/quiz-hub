@@ -2118,6 +2118,7 @@
       notePreviewMode = false;
       noteImageEditor.load(existing);
     }
+    const currentText = noteEditorQuestionId === editorQuestionKey ? noteImageEditor.serialize() : existing;
     const open = questionChanged || forceOpen || noteEditorOpen;
     noteEditorOpen = open;
 
@@ -2138,14 +2139,14 @@
         renderNoteContent(el.noteSnippet, null);
       }
       setNoteTab(notePreviewMode ? "preview" : "edit");
-      updateNoteStatus(existing);
+      updateNoteStatus(currentText);
     } else {
       if (el.noteBody) el.noteBody.classList.add("hidden");
       if (el.notePreview) renderNoteContent(el.notePreview, null);
       if (el.noteSnippet) {
-        if (existing) {
+        if (currentText) {
           el.noteSnippet.classList.remove("hidden");
-          renderNoteContent(el.noteSnippet, existing);
+          renderNoteContent(el.noteSnippet, currentText);
         } else {
           el.noteSnippet.classList.add("hidden");
           renderNoteContent(el.noteSnippet, null);
