@@ -97,6 +97,10 @@
     if (kind === 'hub') validateHub(value);
     else if (kind === 'preferences') validatePreferences(value);
     else if (kind === 'threads') validateThreads(value);
+    else if (kind === 'reviews') {
+      if (!window.QuizReviewRules) throw new Error("复盘记录校验器未加载。");
+      window.QuizReviewRules.validate(value);
+    }
     else if (kind === 'statuses' || kind === 'notes') {
       requireObject(value, kind);
       for (const [id, row] of Object.entries(value)) {

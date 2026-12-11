@@ -1,0 +1,169 @@
+#view-review { min-width: 0; }
+
+.review-status {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.review-status[hidden] { display: none; }
+.review-status[data-state="error"] {
+  border-color: var(--image-error-border);
+  background: var(--image-error-bg);
+  color: var(--image-error-text);
+}
+#review-panel { min-width: 0; }
+.book-review-chooser {
+  max-width: 720px;
+  padding: 18px 0;
+}
+.book-review-chooser h3,
+.book-review-heading h3 { margin: 0; font-size: 1.2rem; }
+.book-review-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+.book-review-picker {
+  display: grid;
+  flex: 1 1 280px;
+  gap: 6px;
+  color: var(--muted);
+  font-size: .92rem;
+}
+.book-review-picker select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 36px 8px 11px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--text);
+  font: inherit;
+}
+.book-review { display: grid; gap: 14px; min-width: 0; }
+.book-review-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.book-review-heading { min-width: 0; }
+.book-review-bank { margin: 0 0 4px; color: var(--muted); }
+.book-review-detail { margin: 5px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.book-review-progress {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.book-review-progress-bar {
+  display: block;
+  width: 100%;
+  height: 8px;
+  accent-color: var(--primary);
+}
+.book-review-counts { margin: 0; color: var(--muted); font-size: .9rem; }
+.book-review-question {
+  min-width: 0;
+  padding: clamp(16px, 2.5vw, 28px);
+  border-radius: 8px;
+}
+.book-review-stem,
+.book-review-explanation,
+.book-review-note-body,
+.book-review-response-body { min-width: 0; overflow-wrap: anywhere; }
+.book-review-options { display: grid; gap: 12px; margin-top: 18px; }
+.book-review-choice-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.book-review-choice-group legend {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: .92rem;
+}
+.book-review-option:disabled { opacity: 1; cursor: default; }
+.book-review-option:not(.correct):not(.wrong) { background: var(--card-strong); }
+.book-review-result,
+.book-review-section,
+.book-review-saved-response {
+  min-width: 0;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.book-review-result h4,
+.book-review-section h4,
+.book-review-saved-response h4 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+.book-review-result-status {
+  display: inline-flex;
+  max-width: 100%;
+  margin: 0 0 8px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--surface-neutral);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.book-review-result-status[data-state="wrong"] {
+  background: var(--image-error-bg);
+  color: var(--image-error-text);
+}
+.book-review-result-status[data-state="correct"] {
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+.book-review-result-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 5px 0;
+}
+.book-review-result-line strong { min-width: 72px; }
+.book-review-response-body,
+.book-review-note-body { color: var(--text); }
+.book-review-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.book-review-jump {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.book-review-jump label { color: var(--muted); }
+.book-review-jump input {
+  width: 84px;
+  min-height: 42px;
+  padding: 7px 9px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--text);
+  font: inherit;
+}
+
+@media (max-width: 680px) {
+  .book-review-progress { grid-template-columns: 1fr; gap: 6px; }
+  .book-review-header { align-items: flex-start; }
+  .book-review-navigation > button { flex: 1 1 120px; }
+  .book-review-jump { order: 1; flex-basis: 100%; }
+}

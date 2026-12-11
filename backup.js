@@ -7,6 +7,9 @@
   const hubBanks = (window.QUIZ_BANKS || []).filter(bank => bank.data);
   const names = new Map(hubBanks.map(bank => [bank.storageKey || `quizhub_${bank.id}_v1`, bank.name]));
   const kinds = new Map([...names.keys()].map(key => [key, 'hub']));
+  if (!window.QuizReviewRules) throw new Error("复盘记录校验器未加载，备份模块无法初始化。");
+  names.set(window.QuizReviewRules.KEY, '408冲刺复盘记录');
+  kinds.set(window.QuizReviewRules.KEY, 'reviews');
   for (const [suffix, kind] of [['statuses', 'statuses'], ['notes', 'notes'], ['preferences', 'preferences']]) {
     const key = `mvt300:v1:${suffix}`;
     names.set(key, `中值定理 · ${{ statuses: '掌握状态', notes: '笔记', preferences: '阅读位置' }[suffix]}`);

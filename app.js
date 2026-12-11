@@ -21,6 +21,7 @@
 
   // 题库相关状态在切换题库时整体替换，所以都是 let。
   let activeBank = null;
+  let renderingBankOverride = null;
   let STORAGE_KEY = "";
   let data = null;
   let meta = EMPTY_META;
@@ -48,6 +49,7 @@
   /** @type {{done: Record<string, {choice:string, response?:string, review?:string, correct:boolean|null, ts:number}>, wrong: string[], last: {mode:string, subject?:string, chapterKey?:string, index:number, questionId?:string}|null, notes: Record<string, {text:string, updatedAt:number}>}} */
   let state = { done: {}, wrong: [], last: null, notes: {}, drafts: {} };
   let noteEditorOpen = false;
+  let noteEditorQuestionId = "";
   let notePreviewMode = false;
   let noteImageEditor;
 
@@ -64,6 +66,9 @@
     brandSub: $("#brand-sub"),
     btnBanks: $("#btn-banks"),
     btnSearch: $("#btn-search"),
+    btnReview: $("#btn-review"),
+    viewReview: $("#view-review"),
+    reviewTitle: $("#review-title"),
     btnMethods: $("#btn-methods"),
     methodsTitle: $("#methods-title"),
     methodFilter: $("#method-filter"),
@@ -134,7 +139,16 @@
     reportDialog: $("#report-dialog"),
     reportPreview: $("#report-preview"),
     reportLink: $("#report-link"),
+    studyNoteView: $("#study-note-view"),
+    studyAiView: $("#study-ai-view"),
+    btnStudyNotes: $("#btn-note-panel-tab"),
   };
+
+  if (el.studyNoteView && el.notePanel) el.studyNoteView.append(el.notePanel);
+  if (el.studyAiView) {
+    const aiPanel = $("#ai-panel");
+    if (aiPanel) el.studyAiView.append(aiPanel);
+  }
 
   /** @type {{list: typeof allQuestions, index: number, mode: string, subject?: string, chapterKey?: string, attempts: Record<string, {choice:string, correct:boolean|null, ts:number}>, drafts: Record<string, string>}} */
   let session = { list: [], index: 0, mode: "home", attempts: {}, drafts: {} };
@@ -364,6 +378,7 @@
     const currentByButton = new Map([
       [el.btnBanks, viewName === "banks"],
       [el.btnHome, viewName === "home"],
+      [el.btnReview, viewName === "review"],
     ]);
     for (const [button, isCurrent] of currentByButton) {
       if (!button) continue;
@@ -478,10 +493,11 @@
     if (!raw) return raw;
     if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("//") || raw.startsWith("/")) return raw;
     if (raw.startsWith("#") || raw.startsWith("?")) return raw;
-    const base = activeBank && activeBank.assetBase !== undefined
-      ? activeBank.assetBase
-      : activeBank
-        ? activeBank.data.replace(/[^/]*$/, "")
+    const assetBank = renderingBankOverride || activeBank;
+    const base = assetBank && assetBank.assetBase !== undefined
+      ? assetBank.assetBase
+      : assetBank
+        ? assetBank.data.replace(/[^/]*$/, "")
         : "";
     if (!base) return raw;
     return `${base.replace(/\/*$/, "/")}${raw.replace(/^\.\//, "")}`;
@@ -845,7 +861,38 @@
     applyTheme(currentTheme === "dark" ? "light" : "dark", true);
   }
 
+  function setStudyPanel(mode) {
+    const showAi = mode === "ai";
+    el.studyNoteView.hidden = showAi;
+    el.studyAiView.hidden = !showAi;
+    el.btnStudyNotes.setAttribute("aria-selected", String(!showAi));
+    el.btnStudyNotes.tabIndex = showAi ? -1 : 0;
+    el.btnStudyNotes.classList.toggle("active", !showAi);
+    el.btnAi.setAttribute("aria-selected", String(showAi));
+    el.btnAi.tabIndex = showAi ? 0 : -1;
+    el.btnAi.classList.toggle("active", showAi);
+  }
+
+  function activateStudyPanel(mode) {
+    if (mode === "ai") window.QuizAI.open();
+    else window.QuizAI.close({ restoreFocus: false });
+  }
+
+  function handleStudyPanelKeydown(event) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const tabs = [el.btnStudyNotes, el.btnAi];
+    let index = tabs.indexOf(event.currentTarget);
+    if (event.key === "Home") index = 0;
+    else if (event.key === "End") index = tabs.length - 1;
+    else if (event.key === "ArrowRight") index = (index + 1) % tabs.length;
+    else index = (index - 1 + tabs.length) % tabs.length;
+    event.preventDefault();
+    activateStudyPanel(index === 0 ? "note" : "ai");
+    tabs[index].focus();
+  }
+
   function showView(name) {
+    if (name !== "quiz" && window.QuizAI) window.QuizAI.close({ restoreFocus: false });
     document.body.dataset.view = name;
     el.btnSearch.hidden = name === "banks" || !activeBank;
     syncLocationNav(name);
@@ -855,6 +902,7 @@
       chapters: el.viewChapters,
       methods: el.viewMethods,
       quiz: el.viewQuiz,
+      review: el.viewReview,
     };
     for (const [viewName, node] of Object.entries(views)) {
       if (!node) continue;
@@ -871,7 +919,9 @@
             ? el.chapterTitle || el.viewChapters
             : name === "methods"
               ? el.methodsTitle || el.viewMethods
-              : el.quizTitle || el.stem || el.viewQuiz;
+              : name === "review"
+                ? el.reviewTitle || el.viewReview
+                : el.quizTitle || el.stem || el.viewQuiz;
     if (focusTarget) {
       focusTarget.tabIndex = -1;
       focusTarget.focus({ preventScroll: true });
@@ -883,7 +933,7 @@
   function currentRoute() {
     const view = document.body.dataset.view || "banks";
     const route = { view };
-    if (view === "banks" || !activeBank) return route;
+    if (view === "banks" || view === "review" || !activeBank) return { view };
     route.bank = activeBank.id;
     if (view === "chapters") {
       if (el.viewChapters.dataset.mode === "wrong") route.mode = "wrong";
@@ -918,6 +968,12 @@
     try {
       if (view === "banks") {
         showBankChooser();
+        return;
+      }
+      if (view === "review") {
+        showView("review");
+        if (!window.QuizBookReview) throw new Error("整册复习模块未加载，请刷新页面后重试。");
+        await window.QuizBookReview.open();
         return;
       }
       const bank = bankById(params.get("bank"));
@@ -1437,6 +1493,7 @@
     }
     flushNoteSave();
     noteEditorOpen = false;
+    noteEditorQuestionId = "";
     notePreviewMode = false;
     session = {
       list,
@@ -1699,8 +1756,6 @@
       el.btnExplanationToggle.classList.add("hidden");
       el.btnExplanationToggle.setAttribute("aria-expanded", "true");
     }
-    hideNotePanel();
-
     const answered = session.mode === "wrong" ? session.attempts[q.id] : state.done[q.id];
     if (isSubjectiveQuestion(q)) {
       renderSubjectiveResponse(q, answered);
@@ -1718,14 +1773,7 @@
         renderOptionGroup(q, partIndex, null);
       }
     }
-    if (answered) {
-      // 笔记本模式：若已有笔记则默认展开，便于复习
-      setupNotePanel(q, session.mode === "notes" && hasNote(q.id));
-    } else if (session.mode === "notes" && hasNote(q.id)) {
-      // Notes deliberately survive a progress reset, so notebook review must
-      // not depend on this question still having an answer record.
-      setupNotePanel(q, true);
-    }
+    setupNotePanel(q, false);
 
     el.btnPrev.disabled = session.index <= 0;
     el.btnNext.disabled = session.index >= session.list.length - 1;
@@ -2058,23 +2106,19 @@
     return note ? String(note.text || "") : "";
   }
 
-  function hideNotePanel() {
-    if (!el.notePanel) return;
-    el.notePanel.classList.add("hidden");
-    el.notePanel.setAttribute("aria-hidden", "true");
-    if (el.btnNoteToggle) el.btnNoteToggle.setAttribute("aria-expanded", "false");
-    if (el.noteBody) el.noteBody.classList.add("hidden");
-    if (el.notePreview) renderNoteContent(el.notePreview, null);
-    if (el.noteSnippet) {
-      el.noteSnippet.classList.add("hidden");
-      renderNoteContent(el.noteSnippet, null);
-    }
-  }
-
   function setupNotePanel(q, forceOpen) {
     if (!el.notePanel || !q) return;
     const existing = getNoteText(q.id);
-    const open = forceOpen || noteEditorOpen;
+    const questionId = String(q.id);
+    const editorQuestionKey = STORAGE_KEY + ":" + questionId;
+    const questionChanged = editorQuestionKey !== noteEditorQuestionId;
+    if (questionChanged) {
+      noteEditorQuestionId = editorQuestionKey;
+      noteEditorOpen = true;
+      notePreviewMode = false;
+      noteImageEditor.load(existing);
+    }
+    const open = questionChanged || forceOpen || noteEditorOpen;
     noteEditorOpen = open;
 
     el.notePanel.classList.remove("hidden");
@@ -2085,10 +2129,7 @@
       el.btnNoteToggle.setAttribute("aria-expanded", String(open));
     }
 
-    if (el.noteInput) {
-      noteImageEditor.load(existing);
-      el.noteInput.dataset.questionId = String(q.id);
-    }
+    if (el.noteInput) el.noteInput.dataset.questionId = questionId;
 
     if (open) {
       if (el.noteBody) el.noteBody.classList.remove("hidden");
@@ -2207,8 +2248,6 @@
   function toggleNoteEditor() {
     const q = currentQ();
     if (!q) return;
-    const answered = session.mode === "wrong" ? session.attempts[q.id] : state.done[q.id];
-    if (!answered && !(session.mode === "notes" && hasNote(q.id))) return;
     if (noteEditorOpen) {
       flushNoteSave();
       noteEditorOpen = false;
@@ -2992,6 +3031,149 @@
     }
   }
 
+
+  function renderBookReviewQuestion(container, bankId, q, result, note) {
+    const bank = bankById(bankId);
+    if (!bank || isExternalBank(bank)) throw new Error("题库“" + bankId + "”无法用于整册复习。");
+    const previousBank = renderingBankOverride;
+    renderingBankOverride = bank;
+    try {
+      container.replaceChildren();
+      const stem = document.createElement("div");
+      stem.className = "stem book-review-stem";
+      stem.innerHTML = renderStructuredContent(window.QuizStemLayout.format(q.stem), "stem");
+      container.appendChild(stem);
+
+      const subjective = isSubjectiveQuestion(q);
+      const answers = getAnswerParts(q);
+      const choicePartCount = getChoicePartCount(q);
+      const savedChoices = Array.isArray(result?.choice)
+        ? result.choice.map(normalizeLetter)
+        : typeof result?.choice === "string" && /^[A-E]+$/i.test(result.choice)
+          ? [...result.choice.toUpperCase()].map(normalizeLetter)
+          : [];
+      const optionGroups = [];
+      if (!subjective) {
+        for (let partIndex = 0; partIndex < choicePartCount; partIndex += 1) {
+          const configured = getOptionGroup(q, partIndex);
+          const letters = ["A", "B", "C", "D", "E"].filter(letter => configured.options[letter] != null);
+          if (letters.length) optionGroups.push({ partIndex, configured, letters });
+        }
+      }
+
+      if (optionGroups.length) {
+        const groups = document.createElement("div");
+        groups.className = "book-review-options";
+        for (const { partIndex, configured, letters } of optionGroups) {
+          const fieldset = document.createElement("fieldset");
+          fieldset.className = "book-review-choice-group";
+          const legend = document.createElement("legend");
+          legend.textContent = configured.label || (optionGroups.length > 1 ? "第 " + (partIndex + 1) + " 段" : "选项");
+          fieldset.appendChild(legend);
+          for (const letter of letters) {
+            const option = document.createElement("button");
+            option.type = "button";
+            option.className = "option book-review-option";
+            option.disabled = true;
+            option.dataset.partIndex = String(partIndex);
+            option.dataset.letter = letter;
+            option.innerHTML = '<span class="key">' + letter + '</span><span class="text">' + renderMarkdownLite(configured.options[letter]) + '</span>';
+            applyOptionStyle(option, letter, savedChoices[partIndex] || "", answers[partIndex] || "");
+            fieldset.appendChild(option);
+          }
+          groups.appendChild(fieldset);
+        }
+        container.appendChild(groups);
+      }
+
+      const resultPanel = document.createElement("section");
+      resultPanel.className = "book-review-result";
+      resultPanel.id = "book-review-result";
+      const resultHeading = document.createElement("h4");
+      resultHeading.textContent = "作答记录";
+      resultPanel.appendChild(resultHeading);
+      const resultStatus = document.createElement("p");
+      resultStatus.className = "book-review-result-status";
+      resultStatus.textContent = result
+        ? result.correct === false
+          ? "最近一次作答错误"
+          : result.correct === true
+            ? "最近一次作答正确"
+            : result.review === "mastered"
+              ? "最近一次自评：已掌握"
+              : result.review === "revisit"
+                ? "最近一次自评：需要重看"
+                : result.choice === "REVIEWED"
+                  ? "已记录查看，未判分"
+                  : "已作答，未判分"
+        : "尚无作答记录";
+      resultStatus.dataset.state = result
+        ? result.correct === false ? "wrong" : result.correct === true ? "correct" : "unscored"
+        : "pending";
+      resultPanel.appendChild(resultStatus);
+
+      if (result && result.choice !== "REVIEWED") {
+        const choice = document.createElement("p");
+        choice.className = "book-review-result-line";
+        choice.innerHTML = '<strong>你的选择</strong><span>' + escapeHtml(savedChoices.join(" / ") || String(result.choice)) + '</span>';
+        resultPanel.appendChild(choice);
+      }
+
+      const answer = document.createElement("p");
+      answer.className = "book-review-result-line";
+      const answerText = answers.join(" / ") || (subjective ? "参考答案见解析" : q.unscoredReason ? "讨论题，不计判分" : "题库未提供标准答案");
+      answer.innerHTML = '<strong>正确答案</strong><span>' + escapeHtml(answerText) + '</span>';
+      resultPanel.appendChild(answer);
+      container.appendChild(resultPanel);
+
+      if (result?.response) {
+        const response = document.createElement("section");
+        response.className = "book-review-saved-response";
+        const responseHeading = document.createElement("h4");
+        responseHeading.textContent = "我的作答";
+        const responseBody = document.createElement("div");
+        responseBody.className = "book-review-response-body";
+        responseBody.innerHTML = renderMarkdownLite(result.response);
+        response.append(responseHeading, responseBody);
+        container.appendChild(response);
+      }
+
+      const explanation = document.createElement("section");
+      explanation.className = "book-review-section";
+      explanation.id = "book-review-explanation";
+      const explanationHeading = document.createElement("h4");
+      explanationHeading.textContent = "解析";
+      const explanationBody = document.createElement("div");
+      explanationBody.className = "explanation-body book-review-explanation";
+      explanationBody.innerHTML = renderStructuredContent(q.explanation || "", "explanation");
+      explanation.append(explanationHeading, explanationBody);
+      container.appendChild(explanation);
+
+      const noteSection = document.createElement("section");
+      noteSection.className = "book-review-section";
+      noteSection.id = "book-review-note";
+      const noteHeading = document.createElement("h4");
+      noteHeading.textContent = "我的笔记";
+      const noteBody = document.createElement("div");
+      noteBody.className = "book-review-note-body";
+      if (note && typeof note.text === "string" && note.text.trim()) {
+        renderNoteContent(noteBody, note.text);
+      } else {
+        noteBody.textContent = "这题暂无笔记。";
+      }
+      noteSection.append(noteHeading, noteBody);
+      container.appendChild(noteSection);
+
+      installImageFallbacks(container);
+      prepareScrollableTables(container);
+      typesetMath(container);
+    } finally {
+      renderingBankOverride = previousBank;
+    }
+  }
+
+  window.QuizBookReviewHost = Object.freeze({ renderQuestion: renderBookReviewQuestion });
+
   const questionSearch = window.QuizSearch.create({
     getCurrentBankId: () => activeBank?.id,
     beforeOpen: () => { flushNoteSave(); },
@@ -3008,6 +3190,7 @@
       await restoreRoute();
       if (String(currentQ()?.id) !== result.questionId) throw new Error("题目未能打开，请重试。");
       if (result.note) requestAnimationFrame(() => {
+        activateStudyPanel("note");
         const heading = $("#note-heading");
         heading.tabIndex = -1;
         heading.focus({ preventScroll: true });
@@ -3090,6 +3273,14 @@
     if (e.key === "Enter") jumpTo();
   });
   if (el.btnNoteToggle) el.btnNoteToggle.addEventListener("click", toggleNoteEditor);
+  if (el.btnStudyNotes) {
+    el.btnStudyNotes.addEventListener("click", () => activateStudyPanel("note"));
+    el.btnStudyNotes.addEventListener("keydown", handleStudyPanelKeydown);
+  }
+  if (el.btnAi) {
+    el.btnAi.addEventListener("click", () => activateStudyPanel("ai"));
+    el.btnAi.addEventListener("keydown", handleStudyPanelKeydown);
+  }
   if (el.btnNoteEdit) el.btnNoteEdit.addEventListener("click", () => setNoteTab("edit"));
   if (el.btnNotePreviewTab) {
     el.btnNotePreviewTab.addEventListener("click", () => {
@@ -3123,6 +3314,12 @@
   });
 
   if (el.btnBanks) el.btnBanks.addEventListener("click", () => showBankChooser());
+  if (el.btnReview) el.btnReview.addEventListener("click", async () => {
+    flushNoteSave();
+    showView("review");
+    if (!window.QuizBookReview) throw new Error("整册复习模块未加载，请刷新页面后重试。");
+    await window.QuizBookReview.open();
+  });
   el.btnBackup.addEventListener("click", () => {
     flushNoteSave();
     window.QuizBackup.open();
@@ -3142,16 +3339,6 @@
   el.btnReport.addEventListener("click", reportQuestion);
   if (el.btnMethods) el.btnMethods.addEventListener("click", openMethodCenter);
   if (el.btnBackMethods) el.btnBackMethods.addEventListener("click", renderHome);
-  if (el.btnAi) {
-    el.btnAi.addEventListener("click", () => {
-      if (!window.QuizAI) {
-        toast("AI 模块未加载");
-        return;
-      }
-      window.QuizAI.toggle();
-    });
-  }
-
   applyTheme(document.documentElement.dataset.theme, false);
   configureAccessibility();
 
@@ -3161,9 +3348,10 @@
         toast,
         escapeHtml,
         typesetMath,
-        onOpen: () => {
-          const q = currentQ();
-          if (q) window.QuizAI.setQuestion(q, { methods: methodsForQuestion(q) });
+        onOpen: () => setStudyPanel("ai"),
+        onClose: ({ restoreFocus }) => {
+          setStudyPanel("note");
+          if (restoreFocus) el.btnStudyNotes.focus({ preventScroll: true });
         },
       });
     }

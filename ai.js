@@ -21,7 +21,7 @@ window.QuizAI = (function () {
   const MAX_CHARACTERS = 30000;
 
   const dom = {};
-  let host = { toast: () => {}, escapeHtml: (s) => String(s), typesetMath: () => {}, onOpen: () => {} };
+  let host = { toast: () => {}, escapeHtml: (s) => String(s), typesetMath: () => {}, onOpen: () => {}, onClose: ({ restoreFocus } = {}) => {} };
   let ready = false;
   let panelOpen = false;
   let settingsOpen = false;
@@ -35,7 +35,6 @@ window.QuizAI = (function () {
   let modelCacheError = '';
   let threadStore = null;
   let unsubscribeThreads = null;
-  let lastFocus = null;
   let lastSettingsFocus = null;
   let streamingFrame = 0;
   let streamingNode = null;
@@ -338,6 +337,7 @@ window.QuizAI = (function () {
   }
 
   function scheduleStreamingRender(node, text) {
+    if (!panelOpen) return;
     streamingNode = node;
     streamingText = text;
     if (streamingFrame) return;
@@ -345,7 +345,7 @@ window.QuizAI = (function () {
       streamingFrame = 0;
       const target = streamingNode;
       const content = streamingText;
-      if (!target || !target.isConnected) return;
+      if (!panelOpen || !target || !target.isConnected) return;
       target.innerHTML = renderMessageContent(content || "正在思考…");
       host.typesetMath(target);
       scrollMessages();
@@ -382,7 +382,7 @@ window.QuizAI = (function () {
   }
 
   function renderMessages() {
-    if (!dom.messages) return;
+    if (!panelOpen || !dom.messages) return;
     cancelStreamingRender();
     dom.messages.innerHTML = "";
     const q = state.question;
@@ -492,35 +492,29 @@ window.QuizAI = (function () {
   /* ---------------- 面板 ---------------- */
 
   function open() {
-    if (!ready) return;
+    if (!ready || panelOpen) return;
     if (!state.question) {
       host.toast("请先打开一道题");
       return;
     }
-    lastFocus = document.activeElement;
     panelOpen = true;
     dom.panel.hidden = false;
     dom.panel.setAttribute("aria-hidden", "false");
-    dom.overlay.hidden = false;
-    // CSS 通过 body.ai-open 驱动抽屉的可见性与滑入动画。
-    document.body.classList.add("ai-open");
+    host.onOpen();
     clearError();
     renderMessages();
     setBusy(!!activeRequest);
     if (dom.input) dom.input.focus();
-    if (typeof host.onOpen === "function") host.onOpen();
   }
 
-  function close() {
+  function close(options = {}) {
     if (!ready || !panelOpen) return;
     panelOpen = false;
+    cancelStreamingRender();
     dom.panel.hidden = true;
     dom.panel.setAttribute("aria-hidden", "true");
-    dom.overlay.hidden = true;
-    document.body.classList.remove("ai-open");
     closeSettings(false);
-    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
-    lastFocus = null;
+    host.onClose({ restoreFocus: options.restoreFocus !== false });
   }
 
   function toggle() {
@@ -927,7 +921,7 @@ window.QuizAI = (function () {
         catch (error) { showError(`AI 回答尚未保存：${error.message}`); }
       }
       if (activeRequest === request) activeRequest = null;
-      if (state.question && state.question.id === questionId) renderMessages();
+      if (panelOpen && state.question && state.question.id === questionId) renderMessages();
       setBusy(false);
     }
   }
@@ -960,7 +954,6 @@ window.QuizAI = (function () {
     if (ready) return;
     host = Object.assign(host, options || {});
     dom.panel = document.getElementById("ai-panel");
-    dom.overlay = document.getElementById("ai-overlay");
     dom.messages = document.getElementById("ai-messages");
     dom.input = document.getElementById("ai-input");
     dom.send = document.getElementById("btn-ai-send");
@@ -998,7 +991,6 @@ window.QuizAI = (function () {
     loadConfig();
     await loadThreads();
 
-    dom.overlay.addEventListener("click", close);
     document.getElementById("btn-ai-close").addEventListener("click", close);
     document.getElementById("btn-ai-clear").addEventListener("click", clearThread);
     document.getElementById("btn-ai-settings").addEventListener("click", openSettings);

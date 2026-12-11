@@ -21,6 +21,7 @@
   <script defer src="../vendor/katex/contrib/auto-render.min.js"></script>
   <script defer src="../vendor/marked/marked.umd.js"></script>
   <script defer src="../vendor/dompurify/purify.min.js"></script>
+  <script src="../review-rules.js"></script>
   <script src="../record-schema.js"></script>
   <script src="../storage.js"></script>
   <script src="../note-images.js"></script>
@@ -149,9 +150,7 @@
       gap: 24px;
       padding: 0 28px;
       border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
-      background: color-mix(in srgb, var(--paper) 88%, transparent);
-      -webkit-backdrop-filter: blur(18px);
-      backdrop-filter: blur(18px);
+      background: var(--paper);
     }
 
     .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -867,9 +866,7 @@
       gap: 20px;
       padding: 13px 0;
       border-bottom: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
-      background: color-mix(in srgb, var(--paper) 90%, transparent);
-      -webkit-backdrop-filter: blur(18px);
-      backdrop-filter: blur(18px);
+      background: var(--paper);
     }
 
     .method-center-heading { display: flex; align-items: center; gap: 13px; min-width: 0; }
@@ -909,10 +906,8 @@
       gap: 6px;
       border: 1px solid var(--line);
       border-radius: 16px;
-      background: color-mix(in srgb, var(--surface) 92%, transparent);
+      background: var(--surface);
       box-shadow: var(--shadow-soft);
-      -webkit-backdrop-filter: blur(16px);
-      backdrop-filter: blur(16px);
     }
 
     .method-tab { padding: 10px 15px; border: 0; border-radius: 11px; color: var(--ink-soft); background: transparent; cursor: pointer; font-weight: 800; }
@@ -4840,36 +4835,26 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
       else if (event.key.toLowerCase() === 'a') toggleSolution();
     }
 
-    /**
-     * 侧栏高度原本写死 calc(100dvh - --topbar-h - 52px)，只减了顶栏。
-     * 但顶栏上面还有一条 .legacy-notice 提示条（会随宽度换行、高度不固定），
-     * 于是首屏侧栏底部会掉到折叠线以下——题号表最后一行和工具区要先滚页面才看得见。
-     * 这里把「工作区上方真实占位」量出来写进 --sb-offset：
-     * 提示条还在视口里时按 提示条剩余高度 + 顶栏 算，滚过去之后只按顶栏算，
-     * 两种状态下侧栏都刚好填满可用高度，不溢出也不留空档。
-     */
+    /** 侧栏尺寸只在提示条离开视口、视口尺寸或顶部布局变化时更新。 */
     function initSidebarMetrics() {
       const root = document.documentElement;
       const notice = document.querySelector('.legacy-notice');
       const topbar = document.querySelector('.topbar');
       if (!topbar) return;
 
-      let queued = false;
-      const apply = () => {
-        queued = false;
+      let noticeHeight = notice ? notice.offsetHeight : 0;
+      let noticeVisible = !!notice && window.scrollY < noticeHeight;
+      const apply = (measure = false) => {
+        if (measure) noticeHeight = notice ? notice.offsetHeight : 0;
         const topbarH = topbar.getBoundingClientRect().height;
-        let extra = 0;
-        if (notice) {
-          const rect = notice.getBoundingClientRect();
-          // 提示条仍露在视口内的部分（滚动过程中线性减少，滚完为 0）
-          extra = Math.max(0, Math.min(rect.height, rect.bottom));
-        }
-        root.style.setProperty('--sb-offset', `${Math.round(topbarH + extra)}px`);
+        const extra = noticeVisible ? noticeHeight : 0;
+        root.style.setProperty('--sb-offset', String(Math.round(topbarH + extra)) + 'px');
       };
-      const schedule = () => {
-        if (queued) return;
-        queued = true;
-        requestAnimationFrame(apply);
+      const updateNoticeVisibility = () => {
+        const next = !!notice && window.scrollY < noticeHeight;
+        if (next === noticeVisible) return;
+        noticeVisible = next;
+        apply();
       };
 
       // 进度工具：窗口够高就保持展开（等同改造前的常驻两行按钮），
@@ -4893,11 +4878,11 @@ $$|f(x)-f(a)|\le g(x)-g(a).$$`] },
         cramped.addEventListener('change', syncTools);
       }
 
-      apply();
-      addEventListener('scroll', schedule, { passive: true });
-      addEventListener('resize', schedule, { passive: true });
+      apply(true);
+      document.addEventListener('scroll', updateNoticeVisibility, { passive: true });
+      addEventListener('resize', () => { apply(true); updateNoticeVisibility(); }, { passive: true });
       if (typeof ResizeObserver === 'function') {
-        const ro = new ResizeObserver(schedule);
+        const ro = new ResizeObserver(() => { apply(true); updateNoticeVisibility(); });
         ro.observe(topbar);
         if (notice) ro.observe(notice);
       }

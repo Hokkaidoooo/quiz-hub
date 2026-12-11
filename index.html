@@ -30,6 +30,7 @@
     <link rel="stylesheet" href="vendor/katex/katex.min.css" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="search.css" />
+    <link rel="stylesheet" href="review.css" />
   </head>
   <body>
     <div class="app">
@@ -64,6 +65,10 @@
             >
               <span class="location-nav-icon" aria-hidden="true">⌂</span>
               <span>题库首页</span>
+            </button>
+            <button type="button" class="btn location-nav-btn" id="btn-review" aria-label="打开整册复习">
+              <span class="location-nav-icon" aria-hidden="true">↻</span>
+              <span>整册复习</span>
             </button>
           </nav>
           <button type="button" class="btn" id="btn-search" aria-haspopup="dialog" aria-controls="quiz-search" hidden>检索题目和笔记</button>
@@ -195,12 +200,13 @@
             </div>
           </div>
 
+          <div class="quiz-layout">
+            <div class="quiz-main">
           <div class="card quiz-card">
             <div class="question-guide">
               <span id="question-guide-text">选出最合适的一项</span>
               <span class="question-guide-tools">
                 <span class="shortcut-hint" aria-hidden="true">键盘 A–E 也可作答</span>
-                <button type="button" class="btn btn-ghost btn-ai" id="btn-ai">AI 讲解</button>
               </span>
             </div>
             <div class="stem" id="stem"></div>
@@ -333,12 +339,30 @@
               </div>
             </div>
           </div>
+            </div>
+            <aside class="quiz-study-panel card" aria-label="个人笔记与 AI 讲解">
+              <div class="study-panel-tabs" role="tablist" aria-label="选择学习辅助内容">
+                <button type="button" class="study-panel-tab active" id="btn-note-panel-tab" role="tab" aria-selected="true" aria-controls="study-note-view" tabindex="0">个人笔记</button>
+                <button type="button" class="study-panel-tab" id="btn-ai" role="tab" aria-selected="false" aria-controls="study-ai-view" tabindex="-1">AI 讲解</button>
+              </div>
+              <div class="study-panel-content">
+                <section id="study-note-view" class="study-panel-view" role="tabpanel" aria-labelledby="btn-note-panel-tab"></section>
+                <section id="study-ai-view" class="study-panel-view" role="tabpanel" aria-labelledby="btn-ai" hidden></section>
+              </div>
+            </aside>
+          </div>
         </section>
+      <section id="view-review" class="hidden" aria-labelledby="review-title">
+        <div class="page-title">
+          <h2 id="review-title" tabindex="-1">整册复习</h2>
+        </div>
+        <div id="review-status" class="review-status" role="status" aria-live="polite" hidden></div>
+        <div id="review-panel"></div>
+      </section>
       </main>
     </div>
 
     <!-- AI 讲解 -->
-    <div class="ai-overlay" id="ai-overlay" hidden></div>
     <aside class="ai-panel" id="ai-panel" aria-labelledby="ai-panel-title" aria-hidden="true" hidden>
       <header class="ai-panel-head">
         <div>
@@ -496,6 +520,7 @@
     <script defer src="vendor/katex/contrib/auto-render.min.js"></script>
     <script defer src="vendor/marked/marked.umd.js"></script>
     <script defer src="vendor/dompurify/purify.min.js"></script>
+    <script defer src="review-rules.js"></script>
     <script defer src="record-schema.js"></script>
     <script defer src="storage.js"></script>
     <script defer src="ai-client.js"></script>
@@ -505,6 +530,7 @@
     <script defer src="stem-layout.js"></script>
     <script defer src="bank-data.js"></script>
     <script defer src="search.js"></script>
+    <script defer src="book-review.js"></script>
     <script defer src="app.js"></script>
   </body>
 </html>

@@ -129,7 +129,7 @@ html[data-theme="dark"] {
 html {
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   font-size: 16px;
 }
 
@@ -147,7 +147,7 @@ body {
 }
 
 body {
-  overflow-x: hidden;
+  overflow-x: clip;
   position: relative;
 }
 
@@ -179,6 +179,10 @@ a {
   max-width: 100%;
   margin: 0 auto;
   padding: 18px 28px 48px;
+}
+
+body[data-view="quiz"] .app {
+  width: min(100%, 1520px);
 }
 
 .app > main,
@@ -317,14 +321,12 @@ a {
   font-size: 0.88rem;
   font-weight: 650;
   line-height: 1.2;
-  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease,
-    box-shadow 0.16s ease;
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
 
 .btn:hover {
   border-color: var(--primary);
   background: var(--surface-hover);
-  box-shadow: 0 5px 14px color-mix(in srgb, var(--primary) 10%, transparent);
 }
 
 .btn:active {
@@ -628,7 +630,7 @@ html[data-theme="dark"] .btn-primary {
   color: var(--text);
   text-align: left;
   box-shadow: var(--shadow-soft);
-  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  transition: border-color 0.18s ease;
 }
 
 .subject-card::after {
@@ -644,8 +646,6 @@ html[data-theme="dark"] .btn-primary {
 .subject-card:hover {
   z-index: 1;
   border-color: var(--session-accent);
-  box-shadow: 0 15px 32px color-mix(in srgb, var(--session-accent) 14%, transparent);
-  transform: translateY(-3px);
 }
 
 .subject-card-heading {
@@ -673,11 +673,6 @@ html[data-theme="dark"] .btn-primary {
 .subject-arrow {
   color: var(--session-accent);
   font-size: 1.15rem;
-  transition: transform 0.18s ease;
-}
-
-.subject-card:hover .subject-arrow {
-  transform: translateX(3px);
 }
 
 .subject-card h3 {
@@ -851,13 +846,12 @@ html[data-theme="dark"] #view-chapters[data-subject^="mock-jingcheng"] {
   color: var(--text);
   text-align: left;
   box-shadow: 0 5px 16px rgba(55, 47, 34, 0.035);
-  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
 
 .chapter-item:hover:not(:disabled) {
   border-color: var(--session-accent);
   background: color-mix(in srgb, var(--session-soft) 52%, var(--card));
-  transform: translateX(3px);
 }
 
 .chapter-item:disabled {
@@ -936,7 +930,7 @@ html[data-theme="dark"] .chapter-item[data-subject="cn"] {
 
 /* Quiz */
 #view-quiz {
-  width: min(100%, 940px);
+  width: min(100%, 1440px);
   margin: 0 auto;
 }
 
@@ -945,11 +939,23 @@ body[data-view="quiz"] #btn-reset {
 }
 
 .quiz-header {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(220px, 0.58fr);
   align-items: end;
   gap: 14px 24px;
   margin: 0 5px 14px;
+}
+
+.quiz-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.quiz-main {
+  min-width: 0;
 }
 
 .quiz-meta-row {
@@ -1012,9 +1018,87 @@ body[data-view="quiz"] #btn-reset {
 }
 
 .quiz-card {
-  padding: 28px 32px 24px;
+  padding: 24px 25px 22px;
   border-color: color-mix(in srgb, var(--session-accent) 20%, var(--border));
   box-shadow: var(--shadow);
+}
+
+.quiz-study-panel {
+  position: sticky;
+  top: 14px;
+  display: flex;
+  flex-direction: column;
+  height: min(76dvh, 760px);
+  min-height: min(420px, calc(100dvh - 32px));
+  max-height: calc(100dvh - 28px);
+  padding: 0;
+  overflow: hidden;
+  align-self: start;
+}
+
+.study-panel-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  padding: 7px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.study-panel-tab {
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 750;
+}
+
+.study-panel-tab.active,
+.study-panel-tab[aria-selected="true"] {
+  border-color: var(--border);
+  background: var(--card-strong);
+  color: var(--text);
+}
+
+.study-panel-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.study-panel-view[hidden] {
+  display: none;
+}
+
+#study-note-view {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+#study-ai-view:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.quiz-study-panel .note-panel {
+  margin: 0;
+  padding: 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.quiz-study-panel .note-input,
+.quiz-study-panel .note-preview {
+  min-height: min(55vh, 520px);
 }
 
 .question-guide {
@@ -1220,8 +1304,8 @@ body[data-view="quiz"] #btn-reset {
   gap: 13px;
   width: 100%;
   min-width: 0;
-  min-height: 58px;
-  padding: 11px 14px;
+  min-height: 46px;
+  padding: 8px 12px;
   border: 1.5px solid var(--control-border);
   border-radius: 14px;
   background: var(--card-strong);
@@ -1229,15 +1313,12 @@ body[data-view="quiz"] #btn-reset {
   font-size: 0.97rem;
   line-height: 1.55;
   text-align: left;
-  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease,
-    box-shadow 0.14s ease;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .option:hover:not(:disabled) {
   border-color: var(--session-accent);
   background: color-mix(in srgb, var(--session-soft) 42%, var(--card-strong));
-  box-shadow: 0 7px 18px color-mix(in srgb, var(--session-accent) 9%, transparent);
-  transform: translateY(-1px);
 }
 
 .option .key {
@@ -2040,6 +2121,26 @@ h2.note-heading {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .quiz-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quiz-study-panel {
+    position: static;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .quiz-study-panel .note-input,
+  .quiz-study-panel .note-preview {
+    min-height: 240px;
+  }
+
+  .quiz-study-panel .ai-panel {
+    height: min(68dvh, 620px);
+  }
+
   .subject-card {
     min-height: 150px;
   }
@@ -2424,7 +2525,7 @@ h2[tabindex="-1"]:focus-visible {
   color: var(--text);
   text-align: left;
   box-shadow: var(--shadow-soft);
-  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  transition: border-color 0.18s ease, background 0.18s ease;
 }
 
 .bank-card::after {
@@ -2438,10 +2539,7 @@ h2[tabindex="-1"]:focus-visible {
 }
 
 .bank-card:hover {
-  z-index: 1;
   border-color: var(--session-accent);
-  box-shadow: 0 15px 32px color-mix(in srgb, var(--session-accent) 14%, transparent);
-  transform: translateY(-3px);
 }
 
 .bank-card[data-accent="1"] {
@@ -2751,48 +2849,22 @@ html[data-theme="dark"] .bank-card[data-accent="6"] {
   gap: 10px;
 }
 
-.btn-ai {
-  padding: 4px 11px;
-  border-radius: 999px;
-  font-size: 0.74rem;
-}
-
-/* ---- AI 讲解抽屉 ---- */
-/* 这三块都有自己的 display，必须显式压过 [hidden] 的默认样式 */
-.ai-overlay[hidden],
+/* ---- AI 讲解面板 ---- */
 .ai-panel[hidden],
 .ai-settings[hidden] {
   display: none;
 }
 
-.ai-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: none;
-  background: rgba(20, 24, 28, 0.42);
-}
-
 .ai-panel {
-  position: fixed;
-  top: 0;
-  right: 0;
-  z-index: 41;
+  position: static;
   display: flex;
   flex-direction: column;
-  width: 50vw;
-  height: 100vh;
-  border-left: 1px solid var(--border);
-  background: var(--card);
-  box-shadow: -18px 0 44px rgba(0, 0, 0, 0.14);
-  visibility: hidden;
-  transform: translateX(100%);
-  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0.28s;
-}
-
-body.ai-open .ai-panel {
-  visibility: visible;
-  transform: translateX(0);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .ai-panel-head {
@@ -3042,43 +3114,6 @@ body.ai-open .ai-panel {
   min-width: 0;
   color: var(--muted);
   font-size: 0.73rem;
-}
-
-/* AI 打开时：题目内容整体让到左半屏，右半屏留给抽屉，两边同时可读可点 */
-body.ai-open .app {
-  width: 50vw;
-  max-width: 50vw;
-  margin-left: 0;
-  margin-right: auto;
-  padding-right: 20px;
-}
-
-body.ai-open main,
-body.ai-open main > section {
-  width: 100%;
-}
-
-/* 半屏后横向空间只剩一半，顶栏与卡片按窄栏排布，避免挤压和横向滚动 */
-body.ai-open .topbar {
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-body.ai-open .brand-copy > span {
-  display: none;
-}
-
-body.ai-open .subject-grid,
-body.ai-open .bank-grid,
-body.ai-open .accuracy-summary {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-body.ai-open .home-hero,
-body.ai-open .accuracy-card,
-body.ai-open .quiz-header {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 /* ---- AI 设置弹窗 ---- */
@@ -3396,29 +3431,7 @@ html[data-theme="dark"] .chapter-item[data-subject="exam"] {
   }
 
   .ai-panel {
-    top: auto;
-    bottom: 0;
-    width: 100vw;
-    height: min(84vh, 640px);
-    border-left: none;
-    border-top: 1px solid var(--border);
-    border-radius: 18px 18px 0 0;
-    transform: translateY(100%);
-  }
-
-  body.ai-open .ai-panel {
-    transform: translateY(0);
-  }
-
-  body.ai-open .app {
-    width: 100%;
-    max-width: 100%;
-    padding-right: 16px;
-  }
-
-  /* 移动端抽屉是底部弹层，遮罩仍然保留（点遮罩关闭） */
-  body.ai-open .ai-overlay:not([hidden]) {
-    display: block;
+    height: min(62vh, 620px);
   }
 
   .method-card dl {
