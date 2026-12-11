@@ -2749,6 +2749,7 @@
     }
     container.replaceChildren(...(source === null ? [] : [renderNoteMarkdown(source)]));
     if (source === null) return;
+    window.QuizNoteImageViewer.prepare(container);
     typesetMath(container);
     prepareScrollableTables(container);
   }
